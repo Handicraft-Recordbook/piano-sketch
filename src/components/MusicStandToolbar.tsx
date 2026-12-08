@@ -1,0 +1,291 @@
+import React from 'react';
+import {
+  ArrowLeft,
+  Play,
+  Printer,
+  Repeat,
+  RotateCcw,
+  Square,
+  Sun,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { StandMeasuresPerLine } from '../music/scoreBuilder';
+
+interface MusicStandToolbarProps {
+  onExit: () => void;
+  isPlaying: boolean;
+  onTogglePlay: () => void;
+  onRewind: () => void;
+  isLooping: boolean;
+  onToggleLoop: () => void;
+  tempo: number;
+  onTempoChange: (tempo: number) => void;
+  melodyEnabled: boolean;
+  onToggleMelody: () => void;
+  leftHandEnabled: boolean;
+  onToggleLeftHand: () => void;
+  metronomeEnabled: boolean;
+  onToggleMetronome: () => void;
+  hasChords: boolean;
+  showChords: boolean;
+  onToggleShowChords: () => void;
+  measuresPerLine: StandMeasuresPerLine;
+  onChangeMeasuresPerLine: (value: StandMeasuresPerLine) => void;
+  wakeLockSupported: boolean;
+  wakeLockEnabled: boolean;
+  wakeLockActive: boolean;
+  onToggleWakeLock: () => void;
+  onPrint: () => void;
+}
+
+export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
+  onExit,
+  isPlaying,
+  onTogglePlay,
+  onRewind,
+  isLooping,
+  onToggleLoop,
+  tempo,
+  onTempoChange,
+  melodyEnabled,
+  onToggleMelody,
+  leftHandEnabled,
+  onToggleLeftHand,
+  metronomeEnabled,
+  onToggleMetronome,
+  hasChords,
+  showChords,
+  onToggleShowChords,
+  measuresPerLine,
+  onChangeMeasuresPerLine,
+  wakeLockSupported,
+  wakeLockEnabled,
+  wakeLockActive,
+  onToggleWakeLock,
+  onPrint,
+}) => {
+  return (
+    <header className="shrink-0 border-b border-stone-200 bg-white/95 px-1.5 py-1 shadow-xs backdrop-blur-xs print:hidden lg:px-3">
+      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-1 overflow-x-auto lg:gap-1.5">
+        {/* Left: Back to Editor */}
+        <div className="flex shrink-0 items-center">
+          <button
+            type="button"
+            onClick={onExit}
+            aria-label="編集画面に戻る"
+            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-300 bg-white px-1.5 text-[11px] font-bold whitespace-nowrap text-stone-700 shadow-2xs transition hover:bg-stone-100 active:scale-[0.98] lg:gap-1 lg:px-2"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-stone-600" />
+            <span className="lg:hidden">戻る</span>
+            <span className="hidden lg:inline">編集に戻る</span>
+          </button>
+        </div>
+
+        {/* Center: Practice Transport + Tempo */}
+        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+          <div className="flex items-center gap-0.5 rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+            <button
+              type="button"
+              onClick={onRewind}
+              aria-label="先頭へ戻る"
+              title="先頭へ戻る"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-stone-700 transition hover:bg-white active:scale-95 lg:w-7"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-label={isPlaying ? '停止' : '再生'}
+              className={`inline-flex h-6 min-w-[44px] items-center justify-center gap-0.5 rounded-md px-1.5 text-[11px] font-bold whitespace-nowrap text-white shadow-xs transition active:scale-95 lg:min-w-[58px] lg:gap-1 lg:px-2 ${
+                isPlaying
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-stone-900 hover:bg-stone-800'
+              }`}
+            >
+              {isPlaying ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>停止</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3 w-3 fill-current" />
+                  <span>再生</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleLoop}
+              aria-pressed={isLooping}
+              aria-label="ループ再生"
+              title="ループ再生"
+              className={`inline-flex h-6 items-center gap-1 rounded-md px-1 text-[11px] font-semibold whitespace-nowrap transition active:scale-95 lg:px-1.5 ${
+                isLooping
+                  ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
+                  : 'text-stone-600 hover:bg-white'
+              }`}
+            >
+              <Repeat className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">ループ</span>
+            </button>
+          </div>
+
+          <div className="flex h-7 items-center gap-0.5 rounded-lg border border-stone-200 bg-stone-50 px-1">
+            <button
+              type="button"
+              onClick={() => onTempoChange(Math.max(40, tempo - 5))}
+              aria-label="テンポを下げる"
+              className="flex h-6 w-5 items-center justify-center rounded-md bg-white text-xs font-bold text-stone-700 shadow-2xs hover:bg-stone-100 active:scale-95 lg:w-6"
+            >
+              −
+            </button>
+            <div className="flex min-w-[30px] flex-col items-center leading-none lg:min-w-[36px]">
+              <span className="text-[8px] font-medium text-stone-500">BPM</span>
+              <span className="text-[11px] font-bold tabular-nums text-stone-800">
+                {tempo}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onTempoChange(Math.min(180, tempo + 5))}
+              aria-label="テンポを上げる"
+              className="flex h-6 w-5 items-center justify-center rounded-md bg-white text-xs font-bold text-stone-700 shadow-2xs hover:bg-stone-100 active:scale-95 lg:w-6"
+            >
+              ＋
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Practice Mute Toggles, Chords, Line Wrap, Wake Lock, Print/PDF */}
+        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+          <button
+            type="button"
+            onClick={onToggleMelody}
+            aria-pressed={melodyEnabled}
+            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+              melodyEnabled
+                ? 'border-blue-500 bg-blue-600 text-white shadow-xs'
+                : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
+            }`}
+          >
+            {melodyEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span>右手</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleLeftHand}
+            aria-pressed={leftHandEnabled}
+            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+              leftHandEnabled
+                ? 'border-emerald-500 bg-emerald-600 text-white shadow-xs'
+                : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
+            }`}
+          >
+            {leftHandEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span>左手</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMetronome}
+            aria-pressed={metronomeEnabled}
+            aria-label="メトロノーム"
+            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+              metronomeEnabled
+                ? 'border-amber-400 bg-amber-500 text-white shadow-xs'
+                : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
+            }`}
+          >
+            {metronomeEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden xl:inline">メトロノーム</span>
+            <span className="xl:hidden">メトロ</span>
+          </button>
+
+          {hasChords && (
+            <button
+              type="button"
+              onClick={onToggleShowChords}
+              aria-pressed={showChords}
+              className={`inline-flex h-7 shrink-0 items-center rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 ${
+                showChords
+                  ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                  : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              コード {showChords ? 'ON' : 'OFF'}
+            </button>
+          )}
+
+          <select
+            aria-label="1段の小節数"
+            value={String(measuresPerLine)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              onChangeMeasuresPerLine(
+                raw === 'auto' ? 'auto' : (Number(raw) as 2 | 3 | 4)
+              );
+            }}
+            className="h-7 shrink-0 cursor-pointer rounded-lg border border-stone-200 bg-stone-50 px-1 text-[11px] font-bold text-stone-700 outline-hidden transition hover:border-stone-300 focus:border-blue-400 lg:px-1.5"
+          >
+            <option value="auto">自動</option>
+            <option value="2">2小節</option>
+            <option value="3">3小節</option>
+            <option value="4">4小節</option>
+          </select>
+
+          {wakeLockSupported && (
+            <button
+              type="button"
+              onClick={onToggleWakeLock}
+              aria-pressed={wakeLockEnabled}
+              aria-label="画面消灯防止"
+              title={
+                wakeLockEnabled
+                  ? wakeLockActive
+                    ? '画面消灯防止 ON（点灯維持中）'
+                    : '画面消灯防止 ON'
+                  : '画面消灯防止 OFF'
+              }
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition active:scale-95 ${
+                wakeLockEnabled
+                  ? 'border-amber-300 bg-amber-50 text-amber-700'
+                  : 'border-stone-200 bg-white text-stone-400 hover:bg-stone-100'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onPrint}
+            aria-label="楽譜を印刷またはPDF保存"
+            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-800 bg-stone-900 px-1.5 text-[11px] font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-stone-800 active:scale-[0.98] lg:gap-1 lg:px-2"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span className="lg:hidden">印刷</span>
+            <span className="hidden lg:inline">印刷/PDF</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+};

@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #faf8f5;
+    color: #292524;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Playback note highlighting on VexFlow SVG elements */
+.note-playing-melody path,
+.note-playing-melody rect,
+.note-playing-melody ellipse {
+  fill: #2563eb !important;
+  stroke: #2563eb !important;
+}
+
+.note-playing-lefthand path,
+.note-playing-lefthand rect,
+.note-playing-lefthand ellipse {
+  fill: #059669 !important;
+  stroke: #059669 !important;
+}
+
+/* Subtle touch-friendly scrollbars */
+.piano-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.piano-scroll::-webkit-scrollbar-track {
+  background: #f5f5f4;
+}
+
+.piano-scroll::-webkit-scrollbar-thumb {
+  background: #d6d3d1;
+  border-radius: 9999px;
+}
+
+.piano-scroll::-webkit-scrollbar-thumb:hover {
+  background: #a8a29e;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #1c1917 !important;
+  }
+
+  .music-stand-system {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .music-stand-system svg {
+    width: 100% !important;
+    height: auto !important;
+    display: block;
+  }
+
+  .chord-badge-bg {
+    fill: transparent !important;
+    stroke: none !important;
+  }
+
+  .note-playing-melody path,
+  .note-playing-melody rect,
+  .note-playing-melody ellipse,
+  .note-playing-lefthand path,
+  .note-playing-lefthand rect,
+  .note-playing-lefthand ellipse {
+    fill: #000000 !important;
+    stroke: #000000 !important;
+  }
+}
