@@ -9,10 +9,12 @@ import {
 } from './components/GrandStaffView';
 import { LeftHandGeneratorBar } from './components/LeftHandGeneratorBar';
 import { MusicStandToolbar } from './components/MusicStandToolbar';
+import { OfflineGuideModal } from './components/OfflineGuideModal';
 import { PianoRollGrid, type PianoRollGridHandle } from './components/PianoRollGrid';
 import { PwaStatusToast } from './components/PwaStatusToast';
 import { SongLibraryDrawer } from './components/SongLibraryDrawer';
 import { TopToolbar } from './components/TopToolbar';
+import { usePwaStatus } from './hooks/usePwaStatus';
 import { useWakeLock } from './hooks/useWakeLock';
 import {
   generateLeftHandPart,
@@ -35,6 +37,12 @@ import {
   undoSongHistory,
   type SongHistoryState,
 } from './music/songHistory';
+import {
+  isOfflineGuideDismissed,
+  isStandalonePwa,
+  setOfflineGuideDismissed,
+  shouldAutoShowOfflineGuide,
+} from './pwa/offlineGuidePrefs';
 import {
   deleteSavedSong,
   getLastOpenedSongId,
@@ -100,6 +108,42 @@ export default function App() {
   const [wakeLockEnabled, setWakeLockEnabled] = useState<boolean>(true);
   const [editorZoom, setEditorZoom] = useState<number>(1.0);
   const [chordPicker, setChordPicker] = useState<ChordTapPayload | null>(null);
+
+  const pwaStatus = usePwaStatus();
+  const [isStandalone, setIsStandalone] = useState<boolean>(() =>
+    isStandalonePwa()
+  );
+  const [hideOfflineGuidePermanently, setHideOfflineGuidePermanently] =
+    useState<boolean>(() => isOfflineGuideDismissed());
+  const [isOfflineGuideOpen, setIsOfflineGuideOpen] = useState<boolean>(() =>
+    shouldAutoShowOfflineGuide({
+      isStandalone: isStandalonePwa(),
+      isDismissed: isOfflineGuideDismissed(),
+    })
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const syncStandalone = () => {
+      const next = isStandalonePwa();
+      setIsStandalone(next);
+      if (next) {
+        setIsOfflineGuideOpen(false);
+      }
+    };
+    syncStandalone();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', syncStandalone);
+      return () => mq.removeEventListener('change', syncStandalone);
+    }
+    return undefined;
+  }, []);
+
+  const handleToggleHideOfflineGuide = useCallback((hide: boolean) => {
+    setHideOfflineGuidePermanently(hide);
+    setOfflineGuideDismissed(hide);
+  }, []);
 
   const wakeLock = useWakeLock(isStandMode && wakeLockEnabled);
 
@@ -880,6 +924,8 @@ export default function App() {
           onRedo={handleRedo}
           hasNotes={hasNotes}
           isSampledPianoReady={isSampledPianoReady}
+          showOfflineGuideButton={!isStandalone}
+          onOpenOfflineGuide={() => setIsOfflineGuideOpen(true)}
         />
       )}
 
@@ -980,6 +1026,18 @@ export default function App() {
           onClose={() => setChordPicker(null)}
         />
       )}
+
+      <OfflineGuideModal
+        isOpen={isOfflineGuideOpen}
+        onClose={() => setIsOfflineGuideOpen(false)}
+        dontShowAgain={hideOfflineGuidePermanently}
+        onChangeDontShowAgain={handleToggleHideOfflineGuide}
+        onPlayNote={(pitch) =>
+          void audioEngineRef.current?.previewNote(pitch, 'melody', 0.5)
+        }
+        isSampledPianoReady={isSampledPianoReady}
+        isOnline={pwaStatus.isOnline}
+      />
 
       <PwaStatusToast />
     </div>

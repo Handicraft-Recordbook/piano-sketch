@@ -9,6 +9,7 @@ import {
   Repeat,
   RotateCcw,
   Save,
+  Smartphone,
   Square,
   Trash2,
   Undo2,
@@ -46,6 +47,8 @@ interface TopToolbarProps {
   onRedo: () => void;
   hasNotes: boolean;
   isSampledPianoReady: boolean;
+  showOfflineGuideButton?: boolean;
+  onOpenOfflineGuide?: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
@@ -78,6 +81,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onRedo,
   hasNotes,
   isSampledPianoReady,
+  showOfflineGuideButton = false,
+  onOpenOfflineGuide,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -325,8 +330,22 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           </div>
         </div>
 
-        {/* Right: Per-Part Playback Toggles */}
+        {/* Right: Offline Guide Trigger + Per-Part Playback Toggles */}
         <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+          {showOfflineGuideButton && onOpenOfflineGuide && (
+            <button
+              type="button"
+              onClick={onOpenOfflineGuide}
+              aria-label="オフライン利用手順を表示"
+              title="iPad でオフラインで使う手順"
+              className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-sky-200 bg-sky-50 px-1.5 text-[11px] font-bold whitespace-nowrap text-sky-800 transition hover:bg-sky-100 active:scale-[0.98] lg:gap-1 lg:px-2"
+            >
+              <Smartphone className="h-3.5 w-3.5 text-sky-600" />
+              <span className="hidden xl:inline">オフライン手順</span>
+              <span className="hidden lg:inline xl:hidden">手順</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleMelody}
