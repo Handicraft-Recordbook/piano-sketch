@@ -74,8 +74,13 @@
   }
 
   .music-stand-system {
+    display: block !important;
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .stand-playhead-line {
+    display: none !important;
   }
 
   .music-stand-system svg {

@@ -326,10 +326,152 @@ export function buildPartMeasureItems(
 
 export type StandMeasuresPerLine = 'auto' | 2 | 3 | 4;
 
+export const STAND_FIXED_MEASURES_PER_LINE = 4;
+
+export type StandViewMode = 'scroll' | 'page';
+
 export interface ScoreLineSpec {
   startIdx: number;
   endIdx: number;
   widths: number[];
+}
+
+export interface StandPageSpec {
+  pageIndex: number;
+  startLineIndex: number;
+  endLineIndex: number;
+  startMeasureIndex: number;
+  endMeasureIndex: number;
+}
+
+export interface StandPlayheadAnchor {
+  step: number;
+  x: number;
+}
+
+export interface StandMeasurePlayheadMeta {
+  measureIndex: number;
+  lineIndex: number;
+  startStep: number;
+  endStep: number;
+  startX: number;
+  endX: number;
+  anchors: StandPlayheadAnchor[];
+}
+
+/**
+ * Computes how many 4-measure systems fit cleanly inside one page viewport.
+ */
+export function computeSystemsPerPage(
+  availableHeightPx: number,
+  renderedSystemHeightPx: number,
+  systemGapPx = 8
+): number {
+  const safeAvailable = Math.max(0, availableHeightPx);
+  const safeStep = Math.max(80, renderedSystemHeightPx + systemGapPx);
+  return Math.max(1, Math.floor((safeAvailable + systemGapPx) / safeStep));
+}
+
+/**
+ * Groups system lines into consecutive fixed-capacity pages for Page-Turn Mode.
+ */
+export function computeStandPages(
+  lines: ScoreLineSpec[],
+  systemsPerPage: number
+): StandPageSpec[] {
+  if (lines.length === 0) return [];
+  const perPage = Math.max(1, Math.floor(systemsPerPage));
+  const pages: StandPageSpec[] = [];
+
+  for (let startLine = 0; startLine < lines.length; startLine += perPage) {
+    const endLine = Math.min(lines.length, startLine + perPage);
+    pages.push({
+      pageIndex: pages.length,
+      startLineIndex: startLine,
+      endLineIndex: endLine,
+      startMeasureIndex: lines[startLine].startIdx,
+      endMeasureIndex: lines[endLine - 1].endIdx,
+    });
+  }
+
+  return pages;
+}
+
+/**
+ * Returns the 0-based page index containing `measureIndex`, safely clamped.
+ */
+export function findPageIndexForMeasure(
+  pages: StandPageSpec[],
+  measureIndex: number
+): number {
+  if (pages.length === 0) return 0;
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    if (
+      measureIndex >= page.startMeasureIndex &&
+      measureIndex < page.endMeasureIndex
+    ) {
+      return page.pageIndex;
+    }
+  }
+  if (measureIndex < pages[0].startMeasureIndex) return 0;
+  return pages[pages.length - 1].pageIndex;
+}
+
+/**
+ * Interpolates a smooth horizontal playhead X position inside a single measure
+ * using monotonic piecewise-linear interpolation over formatted VexFlow note anchors.
+ */
+export function interpolateStandPlayheadX(
+  measure: StandMeasurePlayheadMeta,
+  step: number
+): number {
+  const { startStep, endStep, startX, endX } = measure;
+  const spanStep = Math.max(1e-6, endStep - startStep);
+  const clampedStep = Math.max(startStep, Math.min(endStep, step));
+
+  if (endX <= startX) return startX;
+
+  // Build monotonic control points bounded strictly by [startStep..endStep] and [startX..endX]
+  const points: StandPlayheadAnchor[] = [{ step: startStep, x: startX }];
+  const sortedAnchors = [...measure.anchors]
+    .filter(
+      (a) =>
+        Number.isFinite(a.step) &&
+        Number.isFinite(a.x) &&
+        a.step > startStep &&
+        a.step < endStep
+    )
+    .sort((a, b) => a.step - b.step);
+
+  for (const anchor of sortedAnchors) {
+    const clampedX = Math.max(startX, Math.min(endX, anchor.x));
+    const prev = points[points.length - 1];
+    if (anchor.step === prev.step) {
+      prev.x = Math.max(prev.x, clampedX);
+      continue;
+    }
+    const monoX = Math.max(prev.x, clampedX);
+    points.push({ step: anchor.step, x: monoX });
+  }
+
+  points.push({ step: endStep, x: endX });
+
+  if (points.length <= 2) {
+    return startX + ((clampedStep - startStep) / spanStep) * (endX - startX);
+  }
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (clampedStep <= b.step) {
+      const segSpan = Math.max(1e-6, b.step - a.step);
+      const t = Math.max(0, Math.min(1, (clampedStep - a.step) / segSpan));
+      return a.x + t * (b.x - a.x);
+    }
+  }
+
+  return endX;
 }
 
 /**

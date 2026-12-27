@@ -1,16 +1,18 @@
 import React from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Play,
   Printer,
   Repeat,
   RotateCcw,
+  ScrollText,
   Square,
   Sun,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { StandMeasuresPerLine } from '../music/scoreBuilder';
+import type { StandViewMode } from '../music/scoreBuilder';
 
 interface MusicStandToolbarProps {
   onExit: () => void;
@@ -30,8 +32,8 @@ interface MusicStandToolbarProps {
   hasChords: boolean;
   showChords: boolean;
   onToggleShowChords: () => void;
-  measuresPerLine: StandMeasuresPerLine;
-  onChangeMeasuresPerLine: (value: StandMeasuresPerLine) => void;
+  standViewMode: StandViewMode;
+  onChangeStandViewMode: (mode: StandViewMode) => void;
   wakeLockSupported: boolean;
   wakeLockEnabled: boolean;
   wakeLockActive: boolean;
@@ -57,8 +59,8 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
   hasChords,
   showChords,
   onToggleShowChords,
-  measuresPerLine,
-  onChangeMeasuresPerLine,
+  standViewMode,
+  onChangeStandViewMode,
   wakeLockSupported,
   wakeLockEnabled,
   wakeLockActive,
@@ -144,7 +146,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
             >
               −
             </button>
-            <div className="flex min-w-[30px] flex-col items-center leading-none lg:min-w-[36px]">
+            <div className="flex min-w-[28px] flex-col items-center leading-none lg:min-w-[36px]">
               <span className="text-[8px] font-medium text-stone-500">BPM</span>
               <span className="text-[11px] font-bold tabular-nums text-stone-800">
                 {tempo}
@@ -161,7 +163,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
           </div>
         </div>
 
-        {/* Right: Practice Mute Toggles, Chords, Line Wrap, Wake Lock, Print/PDF */}
+        {/* Right: Practice Mute Toggles, Chords, Scroll/Page-Turn Toggle, Wake Lock, Print/PDF */}
         <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
           <button
             type="button"
@@ -224,32 +226,55 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               type="button"
               onClick={onToggleShowChords}
               aria-pressed={showChords}
+              aria-label={`コード表示 ${showChords ? 'ON' : 'OFF'}`}
               className={`inline-flex h-7 shrink-0 items-center rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 ${
                 showChords
                   ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
               }`}
             >
-              コード {showChords ? 'ON' : 'OFF'}
+              <span className="lg:hidden">コード</span>
+              <span className="hidden lg:inline">
+                コード {showChords ? 'ON' : 'OFF'}
+              </span>
             </button>
           )}
 
-          <select
-            aria-label="1段の小節数"
-            value={String(measuresPerLine)}
-            onChange={(e) => {
-              const raw = e.target.value;
-              onChangeMeasuresPerLine(
-                raw === 'auto' ? 'auto' : (Number(raw) as 2 | 3 | 4)
-              );
-            }}
-            className="h-7 shrink-0 cursor-pointer rounded-lg border border-stone-200 bg-stone-50 px-1 text-[11px] font-bold text-stone-700 outline-hidden transition hover:border-stone-300 focus:border-blue-400 lg:px-1.5"
+          {/* 2-way View Mode Toggle: Scroll vs Page-Turn */}
+          <div
+            role="group"
+            aria-label="譜面台表示モード"
+            className="flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-200 bg-stone-100 p-0.5"
           >
-            <option value="auto">自動</option>
-            <option value="2">2小節</option>
-            <option value="3">3小節</option>
-            <option value="4">4小節</option>
-          </select>
+            <button
+              type="button"
+              onClick={() => onChangeStandViewMode('scroll')}
+              aria-pressed={standViewMode === 'scroll'}
+              title="スクロール表示（横4小節固定・再生中は自動スクロール）"
+              className={`inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 lg:text-[11px] ${
+                standViewMode === 'scroll'
+                  ? 'bg-stone-900 text-white shadow-2xs'
+                  : 'text-stone-600 hover:bg-white'
+              }`}
+            >
+              <ScrollText className="hidden h-3 w-3 lg:block" />
+              <span>スクロール</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeStandViewMode('page')}
+              aria-pressed={standViewMode === 'page'}
+              title="譜めくり表示（左右タップ／◀▶でページ送り・再生中は自動譜めくり）"
+              className={`inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 lg:text-[11px] ${
+                standViewMode === 'page'
+                  ? 'bg-stone-900 text-white shadow-2xs'
+                  : 'text-stone-600 hover:bg-white'
+              }`}
+            >
+              <BookOpen className="hidden h-3 w-3 lg:block" />
+              <span>譜めくり</span>
+            </button>
+          </div>
 
           {wakeLockSupported && (
             <button

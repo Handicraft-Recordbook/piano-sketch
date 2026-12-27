@@ -3,7 +3,11 @@ import { createTwinkleSampleSong } from '../sampleSongs';
 import {
   buildGrandStaffScore,
   buildPartMeasureItems,
+  computeStandPages,
   computeStandScoreLines,
+  computeSystemsPerPage,
+  findPageIndexForMeasure,
+  interpolateStandPlayheadX,
 } from '../scoreBuilder';
 import type { NoteEvent } from '../../types/music';
 
@@ -197,5 +201,68 @@ describe('scoreBuilder', () => {
     const sixAcc = computeStandScoreLines(4, 660, 6, 2);
     expect(sixAcc[0].widths[0]).toBeGreaterThan(zeroAcc[0].widths[0]);
     expect(sixAcc[0].widths.reduce((a, b) => a + b, 0)).toBe(660);
+  });
+
+  it('computes fixed-4-bar pagination and maps measures to pages accurately', () => {
+    const lines = computeStandScoreLines(16, 840, 0, 4);
+    expect(lines).toHaveLength(4);
+
+    expect(computeSystemsPerPage(580, 195, 8)).toBe(2);
+    expect(computeSystemsPerPage(120, 195, 8)).toBe(1); // minimum 1 system/page
+    expect(computeSystemsPerPage(840, 150, 8)).toBe(5);
+
+    const pages = computeStandPages(lines, 2);
+    expect(pages).toEqual([
+      {
+        pageIndex: 0,
+        startLineIndex: 0,
+        endLineIndex: 2,
+        startMeasureIndex: 0,
+        endMeasureIndex: 8,
+      },
+      {
+        pageIndex: 1,
+        startLineIndex: 2,
+        endLineIndex: 4,
+        startMeasureIndex: 8,
+        endMeasureIndex: 16,
+      },
+    ]);
+
+    expect(findPageIndexForMeasure(pages, 0)).toBe(0);
+    expect(findPageIndexForMeasure(pages, 7)).toBe(0);
+    expect(findPageIndexForMeasure(pages, 8)).toBe(1);
+    expect(findPageIndexForMeasure(pages, 15)).toBe(1);
+    expect(findPageIndexForMeasure(pages, -2)).toBe(0);
+    expect(findPageIndexForMeasure(pages, 99)).toBe(1);
+    expect(computeStandPages([], 2)).toEqual([]);
+  });
+
+  it('interpolates playhead X monotonically across formatted anchors and clamps bounds', () => {
+    const meta = {
+      measureIndex: 0,
+      lineIndex: 0,
+      startStep: 0,
+      endStep: 16,
+      startX: 100,
+      endX: 300,
+      anchors: [
+        { step: 8, x: 240 }, // intentionally non-uniform VexFlow spacing
+      ],
+    };
+
+    expect(interpolateStandPlayheadX(meta, -4)).toBe(100);
+    expect(interpolateStandPlayheadX(meta, 0)).toBe(100);
+    expect(interpolateStandPlayheadX(meta, 4)).toBe(170);
+    expect(interpolateStandPlayheadX(meta, 8)).toBe(240);
+    expect(interpolateStandPlayheadX(meta, 12)).toBe(270);
+    expect(interpolateStandPlayheadX(meta, 16)).toBe(300);
+    expect(interpolateStandPlayheadX(meta, 24)).toBe(300);
+
+    // Falls back to linear interpolation when no anchors are present
+    const emptyMeasureMeta = { ...meta, anchors: [] };
+    expect(interpolateStandPlayheadX(emptyMeasureMeta, 4)).toBe(150);
+    expect(interpolateStandPlayheadX(emptyMeasureMeta, 8)).toBe(200);
+    expect(interpolateStandPlayheadX(emptyMeasureMeta, 12)).toBe(250);
   });
 });

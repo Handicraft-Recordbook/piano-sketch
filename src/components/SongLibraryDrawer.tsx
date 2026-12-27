@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, FilePlus2, FolderOpen, Save, Trash2, X } from 'lucide-react';
+import { Copy, Download, FilePlus2, FolderOpen, Save, Trash2, X } from 'lucide-react';
+import { buildMidiFilename } from '../music/midiExport';
 import { getKeySignatureOption } from '../music/pitchUtils';
 import type { Song } from '../types/music';
 
@@ -14,6 +15,7 @@ interface SongLibraryDrawerProps {
   onOpenSong: (song: Song) => void;
   onDeleteSong: (id: string) => void;
   onNewSong: () => void;
+  onExportMidi: (song: Song) => void;
 }
 
 function formatUpdatedAt(iso: string): string {
@@ -38,17 +40,26 @@ export const SongLibraryDrawer: React.FC<SongLibraryDrawerProps> = ({
   onOpenSong,
   onDeleteSong,
   onNewSong,
+  onExportMidi,
 }) => {
   const [titleInput, setTitleInput] = useState(currentSong.title);
   const [copyTitleInput, setCopyTitleInput] = useState(`${currentSong.title} のコピー`);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setTitleInput(currentSong.title);
     setCopyTitleInput(`${currentSong.title || '無題の曲'} のコピー`);
     setConfirmDeleteId(null);
+    setExportFeedback(null);
   }, [isOpen, currentSong.id, currentSong.title]);
+
+  useEffect(() => {
+    if (!exportFeedback) return;
+    const timer = window.setTimeout(() => setExportFeedback(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [exportFeedback]);
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -59,6 +70,13 @@ export const SongLibraryDrawer: React.FC<SongLibraryDrawerProps> = ({
   if (!isOpen) return null;
 
   const isCurrentSaved = savedSongs.some((s) => s.id === currentSong.id);
+  const currentNoteCount =
+    currentSong.tracks.melody.length + currentSong.tracks.leftHand.length;
+
+  const handleExportSong = (target: Song) => {
+    onExportMidi(target);
+    setExportFeedback(`「${buildMidiFilename(target.title)}」を書き出しました`);
+  };
 
   const handleSaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,13 +176,41 @@ export const SongLibraryDrawer: React.FC<SongLibraryDrawerProps> = ({
               </div>
             </form>
 
+            <div className="space-y-2 border-t border-stone-100 pt-3">
+              <button
+                type="button"
+                onClick={() =>
+                  handleExportSong({
+                    ...currentSong,
+                    title: titleInput.trim() || currentSong.title,
+                  })
+                }
+                disabled={currentNoteCount === 0}
+                className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Download className="h-4 w-4" />
+                <span>MIDI書き出し（.mid）</span>
+              </button>
+              <p className="text-center text-[10px] text-stone-500">
+                GarageBand・MuseScore など他の音楽アプリへ渡せます
+              </p>
+              {exportFeedback && (
+                <p
+                  role="status"
+                  className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-center text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200"
+                >
+                  {exportFeedback}
+                </p>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 onNewSong();
                 onClose();
               }}
-              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-stone-300 bg-stone-50 text-xs font-bold text-stone-700 transition hover:bg-stone-100"
+              className="mt-2.5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-stone-300 bg-stone-50 text-xs font-bold text-stone-700 transition hover:bg-stone-100"
             >
               <FilePlus2 className="h-4 w-4" />
               <span>新しい曲を作る</span>
@@ -227,16 +273,27 @@ export const SongLibraryDrawer: React.FC<SongLibraryDrawerProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
                             onClick={() => {
                               onOpenSong(item);
                               onClose();
                             }}
-                            className="inline-flex h-9 items-center rounded-xl bg-blue-600 px-3 text-xs font-bold text-white transition hover:bg-blue-700 active:scale-95"
+                            className="inline-flex h-9 items-center rounded-xl bg-blue-600 px-2.5 text-xs font-bold text-white transition hover:bg-blue-700 active:scale-95"
                           >
                             開く
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportSong(item)}
+                            disabled={noteCount === 0}
+                            aria-label={`${item.title}をMIDI書き出し`}
+                            title="MIDIファイル（.mid）として書き出し"
+                            className="inline-flex h-9 items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>MIDI</span>
                           </button>
                           <button
                             type="button"
@@ -249,7 +306,7 @@ export const SongLibraryDrawer: React.FC<SongLibraryDrawerProps> = ({
                               onDeleteSong(item.id);
                             }}
                             aria-label={`${item.title}を削除`}
-                            className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition active:scale-95 ${
+                            className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2 text-xs font-bold transition active:scale-95 ${
                               isDeleting
                                 ? 'border-red-500 bg-red-600 text-white hover:bg-red-700'
                                 : 'border-stone-200 bg-white text-stone-600 hover:bg-rose-50 hover:text-rose-700'

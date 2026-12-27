@@ -21,6 +21,7 @@ import {
   getChordCandidatesForSlot,
   revoiceChordSlotInSong,
 } from './music/leftHandArranger';
+import { downloadSongAsMidi } from './music/midiExport';
 import {
   MAX_MEASURE_COUNT,
   MIN_MEASURE_COUNT,
@@ -28,7 +29,7 @@ import {
   getTicksPerMeasure,
 } from './music/pitchUtils';
 import { createEmptySong } from './music/sampleSongs';
-import type { StandMeasuresPerLine } from './music/scoreBuilder';
+import type { StandViewMode } from './music/scoreBuilder';
 import {
   commitSongChange,
   createSongHistory,
@@ -103,8 +104,7 @@ export default function App() {
   const [whiteKeysOnly, setWhiteKeysOnly] = useState<boolean>(false);
   const [showChords, setShowChords] = useState<boolean>(true);
   const [isStandMode, setIsStandMode] = useState<boolean>(false);
-  const [standMeasuresPerLine, setStandMeasuresPerLine] =
-    useState<StandMeasuresPerLine>('auto');
+  const [standViewMode, setStandViewMode] = useState<StandViewMode>('scroll');
   const [wakeLockEnabled, setWakeLockEnabled] = useState<boolean>(true);
   const [editorZoom, setEditorZoom] = useState<number>(1.0);
   const [chordPicker, setChordPicker] = useState<ChordTapPayload | null>(null);
@@ -280,7 +280,7 @@ export default function App() {
     if (!isPlaying) {
       const step = audioEngineRef.current?.getCurrentStep() ?? 0;
       gridRef.current?.setPlayheadStep(step > 0 ? step : null);
-      scoreRef.current?.setPlayheadStep(null);
+      scoreRef.current?.setPlayheadStep(isStandMode && step > 0 ? step : null);
       return;
     }
 
@@ -296,7 +296,7 @@ export default function App() {
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying]);
+  }, [isPlaying, isStandMode]);
 
   const handleUndo = useCallback(() => {
     userEditedBeforeLoadRef.current = true;
@@ -856,6 +856,10 @@ export default function App() {
     setHasUnsavedChanges(false);
   }, [flushPendingAutoSaveIfNeeded, isSavedInLibrary, song]);
 
+  const handleExportMidi = useCallback((target: Song) => {
+    downloadSongAsMidi(target);
+  }, []);
+
   return (
     <div
       style={{
@@ -885,8 +889,8 @@ export default function App() {
           hasChords={hasChords}
           showChords={showChords}
           onToggleShowChords={() => setShowChords((v) => !v)}
-          measuresPerLine={standMeasuresPerLine}
-          onChangeMeasuresPerLine={setStandMeasuresPerLine}
+          standViewMode={standViewMode}
+          onChangeStandViewMode={setStandViewMode}
           wakeLockSupported={wakeLock.isSupported}
           wakeLockEnabled={wakeLockEnabled}
           wakeLockActive={wakeLock.isActive}
@@ -937,7 +941,7 @@ export default function App() {
           setChordPicker(null);
           setIsStandMode(true);
         }}
-        measuresPerLine={standMeasuresPerLine}
+        standViewMode={standViewMode}
         showChords={showChords}
         onToggleShowChords={() =>
           setShowChords((v) => {
@@ -1014,6 +1018,7 @@ export default function App() {
         onOpenSong={(target) => void handleOpenSavedSong(target)}
         onDeleteSong={(id) => void handleDeleteSavedSong(id)}
         onNewSong={() => void handleNewSong()}
+        onExportMidi={handleExportMidi}
       />
 
       {chordPicker && !isStandMode && (

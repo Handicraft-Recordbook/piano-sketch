@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   Accidental,
   BarlineType,
@@ -24,15 +24,23 @@ import {
 import {
   KEY_SIGNATURE_OPTIONS,
   getKeySignatureOption,
+  getTicksPerMeasure,
   midiToVexKey,
 } from '../music/pitchUtils';
 import {
+  STAND_FIXED_MEASURES_PER_LINE,
   buildGrandStaffScore,
+  computeStandPages,
   computeStandScoreLines,
+  computeSystemsPerPage,
+  findPageIndexForMeasure,
+  interpolateStandPlayheadX,
   type ScoreItem,
   type ScoreLineSpec,
   type ScoreMeasure,
-  type StandMeasuresPerLine,
+  type StandMeasurePlayheadMeta,
+  type StandPlayheadAnchor,
+  type StandViewMode,
 } from '../music/scoreBuilder';
 import type { ChordSlotScope } from '../music/leftHandArranger';
 import type { KeySignatureId, NoteEvent, PartId, Song } from '../types/music';
@@ -57,7 +65,7 @@ interface GrandStaffViewProps {
   song: Song;
   isStandMode: boolean;
   onEnterStandMode: () => void;
-  measuresPerLine: StandMeasuresPerLine;
+  standViewMode: StandViewMode;
   showChords: boolean;
   onToggleShowChords: () => void;
   onChangeKeySignature: (key: KeySignatureId) => void;
@@ -194,6 +202,9 @@ interface RenderSystemParams {
   suppressEndBarline?: boolean;
   globalOffsetBase?: number;
   interactiveChords?: boolean;
+  lineIndex?: number;
+  collectPlayheadMeta?: StandMeasurePlayheadMeta[];
+  appendPlayheadLine?: boolean;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -267,6 +278,9 @@ function renderSystemIntoContainer({
   suppressEndBarline = false,
   globalOffsetBase = 0,
   interactiveChords = false,
+  lineIndex = 0,
+  collectPlayheadMeta,
+  appendPlayheadLine = false,
 }: RenderSystemParams): SVGSVGElement | null {
   const renderer = new Renderer(container, Renderer.Backends.SVG);
   renderer.resize(svgWidth, svgHeight);
@@ -276,9 +290,12 @@ function renderSystemIntoContainer({
   }
   const context = renderer.getContext();
   const timeSigStr = `${song.timeSignature.numerator}/${song.timeSignature.denominator}`;
+  const ticksPerMeasure = getTicksPerMeasure(song.timeSignature);
 
   const trebleY = topMargin;
   const bassY = topMargin + staveGap;
+  let playheadTopY = trebleY + 28;
+  let playheadBottomY = bassY + 92;
   let cursorX = leftMargin;
   let prevTrebleEntries: BuiltMeasureEntry[] | null = null;
   let prevBassEntries: BuiltMeasureEntry[] | null = null;
@@ -519,7 +536,73 @@ function renderSystemIntoContainer({
       }
     }
 
+    if (collectPlayheadMeta) {
+      try {
+        playheadTopY = Math.min(playheadTopY, trebleStave.getYForLine(0) - 10);
+        playheadBottomY = Math.max(playheadBottomY, bassStave.getYForLine(4) + 10);
+      } catch {
+        // Keep safe default vertical span
+      }
+
+      const anchorMap = new Map<number, { sum: number; count: number }>();
+      const recordEntryAnchor = (entry: BuiltMeasureEntry) => {
+        if (entry.item.kind === 'rest' && entry.item.vexDuration === 'w') {
+          return;
+        }
+        try {
+          const rawX = entry.staveNote.getAbsoluteX();
+          if (!Number.isFinite(rawX)) return;
+          const clampedX = Math.max(
+            startNoteX,
+            Math.min(endNoteX, rawX + 5)
+          );
+          const prev = anchorMap.get(entry.item.startStep);
+          if (prev) {
+            prev.sum += clampedX;
+            prev.count += 1;
+          } else {
+            anchorMap.set(entry.item.startStep, { sum: clampedX, count: 1 });
+          }
+        } catch {
+          // Skip unpositioned entry safely
+        }
+      };
+
+      for (const entry of trebleEntries) recordEntryAnchor(entry);
+      for (const entry of bassEntries) recordEntryAnchor(entry);
+
+      const anchors: StandPlayheadAnchor[] = Array.from(anchorMap.entries())
+        .map(([step, acc]) => ({ step, x: acc.sum / acc.count }))
+        .sort((a, b) => a.step - b.step);
+
+      collectPlayheadMeta.push({
+        measureIndex: mIdx,
+        lineIndex,
+        startStep: mIdx * ticksPerMeasure,
+        endStep: (mIdx + 1) * ticksPerMeasure,
+        startX: startNoteX,
+        endX: endNoteX,
+        anchors,
+      });
+    }
+
     cursorX += width;
+  }
+
+  if (appendPlayheadLine && svg) {
+    const playheadLine = document.createElementNS(SVG_NS, 'line');
+    playheadLine.setAttribute('class', 'stand-playhead-line');
+    playheadLine.setAttribute('x1', String(leftMargin));
+    playheadLine.setAttribute('x2', String(leftMargin));
+    playheadLine.setAttribute('y1', String(playheadTopY));
+    playheadLine.setAttribute('y2', String(playheadBottomY));
+    playheadLine.setAttribute('stroke', '#e11d48');
+    playheadLine.setAttribute('stroke-width', '2.5');
+    playheadLine.setAttribute('stroke-linecap', 'round');
+    playheadLine.setAttribute('opacity', '0.88');
+    playheadLine.setAttribute('pointer-events', 'none');
+    playheadLine.setAttribute('visibility', 'hidden');
+    svg.appendChild(playheadLine);
   }
 
   return svg;
@@ -573,7 +656,7 @@ export const GrandStaffView = React.forwardRef<
     song,
     isStandMode,
     onEnterStandMode,
-    measuresPerLine,
+    standViewMode,
     showChords,
     onToggleShowChords,
     onChangeKeySignature,
@@ -588,8 +671,22 @@ export const GrandStaffView = React.forwardRef<
   const svgHostRef = useRef<HTMLDivElement | null>(null);
   const renderedNotesRef = useRef<RenderedNoteRef[]>([]);
   const lastScrolledMeasureXRef = useRef<number>(-1);
-  const lastScrolledLineElRef = useRef<HTMLElement | null>(null);
-  const [paperWidth, setPaperWidth] = useState<number>(662);
+  const lastScrolledLineIndexRef = useRef<number>(-1);
+  const activeStandPlayheadLineIdxRef = useRef<number>(-1);
+  const standSystemsRef = useRef<
+    Array<{ lineEl: HTMLDivElement; playheadEl: SVGLineElement | null }>
+  >([]);
+  const standMeasuresMetaRef = useRef<StandMeasurePlayheadMeta[]>([]);
+  const [paperWidth, setPaperWidth] = useState<number>(820);
+  const [viewportHeight, setViewportHeight] = useState<number>(640);
+  const [currentPage, setCurrentPage] = useState<number>(0);
+
+  const standViewModeRef = useRef<StandViewMode>(standViewMode);
+  standViewModeRef.current = standViewMode;
+  const currentPageRef = useRef<number>(currentPage);
+  currentPageRef.current = currentPage;
+  const timeSignatureRef = useRef(song.timeSignature);
+  timeSignatureRef.current = song.timeSignature;
 
   const compactChunksRef = useRef<Map<number, CompactChunkCacheEntry>>(new Map());
   const compactMeasureOffsetsRef = useRef<number[]>([22]);
@@ -612,6 +709,93 @@ export const GrandStaffView = React.forwardRef<
   );
 
   const scoreMeasures = useMemo(() => buildGrandStaffScore(song), [song]);
+
+  const standLines = useMemo(() => {
+    const keyOpt = getKeySignatureOption(song.keySignature);
+    const keyAccidentalCount = Object.keys(keyOpt.accidentals).length;
+    const renderUsableWidth = Math.max(820, paperWidth - 24);
+    return computeStandScoreLines(
+      scoreMeasures.length,
+      renderUsableWidth,
+      keyAccidentalCount,
+      STAND_FIXED_MEASURES_PER_LINE
+    );
+  }, [scoreMeasures.length, song.keySignature, paperWidth]);
+
+  const standPages = useMemo(() => {
+    const leftMargin = 14;
+    const rightMargin = 10;
+    const renderUsableWidth = Math.max(820, paperWidth - leftMargin - rightMargin);
+    const logicalSvgWidth = leftMargin + renderUsableWidth + rightMargin;
+    const renderedSystemHeightPx = 206 * (Math.max(360, paperWidth) / logicalSvgWidth);
+    const availableSystemsHeight = Math.max(120, viewportHeight - 144);
+    const systemsPerPage = computeSystemsPerPage(
+      availableSystemsHeight,
+      renderedSystemHeightPx,
+      8
+    );
+    return computeStandPages(standLines, systemsPerPage);
+  }, [standLines, paperWidth, viewportHeight]);
+
+  const standPagesRef = useRef(standPages);
+  standPagesRef.current = standPages;
+
+  // Clamp page index when viewport height or measure count shrinks
+  useEffect(() => {
+    if (standPages.length === 0) {
+      if (currentPage !== 0) setCurrentPage(0);
+      return;
+    }
+    if (currentPage >= standPages.length) {
+      setCurrentPage(standPages.length - 1);
+    }
+  }, [standPages.length, currentPage]);
+
+  // Reset to page 1 when entering stand mode or switching songs
+  useEffect(() => {
+    if (isStandMode) {
+      setCurrentPage(0);
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+    }
+  }, [isStandMode, song.id, standViewMode]);
+
+  const goToPrevPage = useCallback(() => {
+    setCurrentPage((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  const goToNextPage = useCallback(() => {
+    setCurrentPage((prev) =>
+      Math.min(Math.max(0, standPagesRef.current.length - 1), prev + 1)
+    );
+  }, []);
+
+  // Support Bluetooth page-turn pedals & arrow keys in Page-Turn Mode
+  useEffect(() => {
+    if (!isStandMode || standViewMode !== 'page') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        e.preventDefault();
+        goToNextPage();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        goToPrevPage();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isStandMode, standViewMode, goToNextPage, goToPrevPage]);
 
   const noteById = useMemo(() => {
     const map = new Map<string, NoteEvent>();
@@ -655,21 +839,28 @@ export const GrandStaffView = React.forwardRef<
     return offsets[m] + frac * (offsets[m + 1] - offsets[m]);
   }, []);
 
-  // Measure the paper container inner width cleanly when entering or resizing Music Stand Mode
+  // Measure paper inner width & viewport height when entering or resizing Music Stand Mode
   useLayoutEffect(() => {
     if (!isStandMode) return;
     const host = svgHostRef.current;
+    const viewport = scrollContainerRef.current;
     if (!host) return;
-    const updateWidth = () => {
+    const updateSize = () => {
       if (host.clientWidth > 0) {
         setPaperWidth(host.clientWidth);
       }
+      if (viewport && viewport.clientHeight > 0) {
+        setViewportHeight(viewport.clientHeight);
+      }
     };
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
     observer.observe(host);
+    if (viewport) {
+      observer.observe(viewport);
+    }
     return () => observer.disconnect();
-  }, [isStandMode]);
+  }, [isStandMode, standViewMode]);
 
   useImperativeHandle(
     ref,
@@ -677,7 +868,6 @@ export const GrandStaffView = React.forwardRef<
       setPlayheadStep: (step: number | null) => {
         const refs = renderedNotesRef.current;
         let activeMeasureX: number | null = null;
-        let activeLineEl: HTMLElement | undefined;
 
         for (let i = 0; i < refs.length; i++) {
           const entry = refs[i];
@@ -692,7 +882,6 @@ export const GrandStaffView = React.forwardRef<
             entry.el.classList.add(cls);
             if (activeMeasureX === null) {
               activeMeasureX = entry.measureX;
-              activeLineEl = entry.lineEl;
             }
           } else {
             entry.el.classList.remove(cls);
@@ -724,19 +913,94 @@ export const GrandStaffView = React.forwardRef<
               }
             }
           }
-        } else if (activeLineEl && activeLineEl !== lastScrolledLineElRef.current) {
-          lastScrolledLineElRef.current = activeLineEl;
-          activeLineEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } else {
+          const systems = standSystemsRef.current;
+          const measuresMeta = standMeasuresMetaRef.current;
+
+          const hidePrevPlayhead = () => {
+            const prevIdx = activeStandPlayheadLineIdxRef.current;
+            if (prevIdx >= 0 && systems[prevIdx]?.playheadEl) {
+              systems[prevIdx].playheadEl.setAttribute('visibility', 'hidden');
+            }
+            activeStandPlayheadLineIdxRef.current = -1;
+          };
+
+          if (step === null || measuresMeta.length === 0) {
+            hidePrevPlayhead();
+          } else {
+            const ticksPerMeasure = getTicksPerMeasure(timeSignatureRef.current);
+            const measureIndex = Math.max(
+              0,
+              Math.min(
+                measuresMeta.length - 1,
+                Math.floor(Math.max(0, step) / ticksPerMeasure)
+              )
+            );
+            const meta = measuresMeta[measureIndex];
+            const system = meta ? systems[meta.lineIndex] : undefined;
+
+            if (meta && system) {
+              if (
+                activeStandPlayheadLineIdxRef.current !== meta.lineIndex &&
+                activeStandPlayheadLineIdxRef.current >= 0
+              ) {
+                systems[activeStandPlayheadLineIdxRef.current]?.playheadEl?.setAttribute(
+                  'visibility',
+                  'hidden'
+                );
+              }
+              activeStandPlayheadLineIdxRef.current = meta.lineIndex;
+
+              if (system.playheadEl) {
+                const x = interpolateStandPlayheadX(meta, step);
+                const xStr = x.toFixed(1);
+                system.playheadEl.setAttribute('x1', xStr);
+                system.playheadEl.setAttribute('x2', xStr);
+                system.playheadEl.setAttribute('visibility', 'visible');
+              }
+
+              if (standViewModeRef.current === 'scroll') {
+                if (meta.lineIndex !== lastScrolledLineIndexRef.current) {
+                  lastScrolledLineIndexRef.current = meta.lineIndex;
+                  system.lineEl.scrollIntoView({
+                    block: 'center',
+                    behavior: 'smooth',
+                  });
+                }
+              } else {
+                const targetPage = findPageIndexForMeasure(
+                  standPagesRef.current,
+                  measureIndex
+                );
+                if (targetPage !== currentPageRef.current) {
+                  currentPageRef.current = targetPage;
+                  setCurrentPage(targetPage);
+                }
+              }
+            }
+          }
         }
 
         if (step === null) {
           lastScrolledMeasureXRef.current = -1;
-          lastScrolledLineElRef.current = null;
+          lastScrolledLineIndexRef.current = -1;
         }
       },
       scrollToStart: () => {
         lastScrolledMeasureXRef.current = -1;
-        lastScrolledLineElRef.current = null;
+        lastScrolledLineIndexRef.current = -1;
+        const prevIdx = activeStandPlayheadLineIdxRef.current;
+        if (prevIdx >= 0) {
+          standSystemsRef.current[prevIdx]?.playheadEl?.setAttribute(
+            'visibility',
+            'hidden'
+          );
+          activeStandPlayheadLineIdxRef.current = -1;
+        }
+        if (isStandModeRef.current) {
+          currentPageRef.current = 0;
+          setCurrentPage(0);
+        }
         programmaticScrollUntilRef.current = performance.now() + 450;
         scrollContainerRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
       },
@@ -1018,21 +1282,25 @@ export const GrandStaffView = React.forwardRef<
       return;
     }
 
-    // Music Stand Mode: render each system as its own responsive SVG card for crisp reading & A4 print breaks
+    // Music Stand Mode: always 4 measures per line, responsive SVG scale, playhead line & geometry capture
     compactChunksRef.current.clear();
     host.innerHTML = '';
     renderedNotesRef.current = [];
+    standSystemsRef.current = [];
+    standMeasuresMetaRef.current = [];
+    activeStandPlayheadLineIdxRef.current = -1;
 
     const leftMargin = 14;
     const rightMargin = 10;
-    const usableWidth = Math.max(360, paperWidth - leftMargin - rightMargin);
+    const renderUsableWidth = Math.max(820, paperWidth - leftMargin - rightMargin);
     const lines = computeStandScoreLines(
       totalMeasures,
-      usableWidth,
+      renderUsableWidth,
       keyAccidentalCount,
-      measuresPerLine
+      STAND_FIXED_MEASURES_PER_LINE
     );
     const systemSvgHeight = 206;
+    const collectedMeta: StandMeasurePlayheadMeta[] = [];
 
     lines.forEach((line, lineIdx) => {
       const systemDiv = document.createElement('div');
@@ -1059,6 +1327,9 @@ export const GrandStaffView = React.forwardRef<
         hasKeyAccidentals,
         renderedNotes: renderedNotesRef.current,
         lineEl: systemDiv,
+        lineIndex: lineIdx,
+        collectPlayheadMeta: collectedMeta,
+        appendPlayheadLine: true,
       });
 
       if (svg) {
@@ -1066,7 +1337,14 @@ export const GrandStaffView = React.forwardRef<
         svg.style.height = 'auto';
         svg.style.display = 'block';
       }
+
+      const playheadEl = svg?.querySelector(
+        '.stand-playhead-line'
+      ) as SVGLineElement | null;
+      standSystemsRef.current.push({ lineEl: systemDiv, playheadEl });
     });
+
+    standMeasuresMetaRef.current = collectedMeta;
   }, [
     scoreMeasures,
     noteById,
@@ -1074,8 +1352,38 @@ export const GrandStaffView = React.forwardRef<
     showChords,
     isStandMode,
     paperWidth,
-    measuresPerLine,
     onChordTap,
+  ]);
+
+  // Toggle system visibility instantly in Page-Turn Mode without rebuilding VexFlow SVGs
+  useLayoutEffect(() => {
+    if (!isStandMode) return;
+    const systems = standSystemsRef.current;
+    if (standViewMode === 'scroll') {
+      for (const sys of systems) {
+        sys.lineEl.style.display = '';
+      }
+      return;
+    }
+
+    const activePage = standPages[currentPage] ?? standPages[0];
+    if (!activePage) return;
+
+    systems.forEach((sys, lineIdx) => {
+      const visible =
+        lineIdx >= activePage.startLineIndex &&
+        lineIdx < activePage.endLineIndex;
+      sys.lineEl.style.display = visible ? '' : 'none';
+    });
+  }, [
+    isStandMode,
+    standViewMode,
+    currentPage,
+    standPages,
+    scoreMeasures,
+    song,
+    showChords,
+    paperWidth,
   ]);
 
   const emitChordTapForElement = useCallback(
@@ -1130,19 +1438,110 @@ export const GrandStaffView = React.forwardRef<
   const songTitleText = song.title.trim() || '無題の曲';
 
   if (isStandMode) {
+    const isPageMode = standViewMode === 'page';
+    const totalPages = Math.max(1, standPages.length);
+    const safePageIndex = Math.min(currentPage, totalPages - 1);
+    const activePageSpec = standPages[safePageIndex];
+    const canPrevPage = safePageIndex > 0;
+    const canNextPage = safePageIndex < totalPages - 1;
+
+    const handlePageAreaClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!isPageMode) return;
+      const target = e.target as Element | null;
+      if (target?.closest('button, a, select, input')) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (e.clientX >= rect.left + rect.width / 2) {
+        goToNextPage();
+      } else {
+        goToPrevPage();
+      }
+    };
+
     return (
-      <section className="flex min-h-0 flex-1 flex-col bg-stone-200/75 print:block print:bg-white">
+      <section className="relative flex min-h-0 flex-1 flex-col bg-stone-200/75 print:block print:bg-white">
+        {isPageMode && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                goToPrevPage();
+              }}
+              disabled={!canPrevPage}
+              aria-label="前のページ"
+              title="前のページ（左半分タップ / ←キー）"
+              className="fixed left-1.5 top-1/2 z-20 flex h-14 w-9 -translate-y-1/2 items-center justify-center rounded-2xl border border-stone-300/90 bg-white/90 text-stone-700 shadow-md backdrop-blur-xs transition hover:bg-white active:scale-95 disabled:opacity-25 print:hidden sm:left-3 sm:h-16 sm:w-10"
+            >
+              <ChevronLeft className="h-6 w-6 sm:h-7 sm:w-7" />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                goToNextPage();
+              }}
+              disabled={!canNextPage}
+              aria-label="次のページ"
+              title="次のページ（右半分タップ / →キー）"
+              className="fixed right-1.5 top-1/2 z-20 flex h-14 w-9 -translate-y-1/2 items-center justify-center rounded-2xl border border-stone-300/90 bg-white/90 text-stone-700 shadow-md backdrop-blur-xs transition hover:bg-white active:scale-95 disabled:opacity-25 print:hidden sm:right-3 sm:h-16 sm:w-10"
+            >
+              <ChevronRight className="h-6 w-6 sm:h-7 sm:w-7" />
+            </button>
+          </>
+        )}
+
         <div
           ref={scrollContainerRef}
-          className="piano-scroll flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5 print:overflow-visible print:bg-white print:p-0"
+          onClick={handlePageAreaClick}
+          className={`flex-1 print:overflow-visible print:bg-white print:p-0 ${
+            isPageMode
+              ? 'no-select flex cursor-pointer flex-col overflow-hidden px-12 py-2.5 sm:px-16 sm:py-3'
+              : 'piano-scroll overflow-y-auto px-3 py-4 sm:px-6 sm:py-5'
+          }`}
         >
-          <article className="mx-auto w-full max-w-[820px] rounded-2xl border border-stone-300/80 bg-white px-4 py-5 shadow-md sm:px-7 sm:py-6 lg:max-w-[920px] print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
+          <article
+            className={`mx-auto w-full rounded-2xl border border-stone-300/80 bg-white shadow-md print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none ${
+              isPageMode
+                ? 'flex max-w-[920px] flex-1 flex-col px-3.5 py-3 sm:px-6 sm:py-4'
+                : 'max-w-[920px] px-4 py-5 sm:px-7 sm:py-6'
+            }`}
+          >
             {/* Published-style Sheet Music Header */}
-            <header className="mb-4 border-b border-stone-200 pb-2.5">
-              <h1 className="text-center text-2xl font-bold tracking-wide text-stone-900 sm:text-[28px]">
-                {songTitleText}
-              </h1>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+            <header
+              className={`border-b border-stone-200 ${
+                isPageMode ? 'mb-2.5 pb-2' : 'mb-4 pb-2.5'
+              }`}
+            >
+              <div
+                className={
+                  isPageMode
+                    ? 'flex flex-wrap items-baseline justify-between gap-2'
+                    : ''
+                }
+              >
+                <h1
+                  className={
+                    isPageMode
+                      ? 'text-lg font-bold tracking-wide text-stone-900 sm:text-xl'
+                      : 'text-center text-2xl font-bold tracking-wide text-stone-900 sm:text-[28px]'
+                  }
+                >
+                  {songTitleText}
+                </h1>
+                {isPageMode && (
+                  <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-stone-700 ring-1 ring-stone-200 print:hidden">
+                    {safePageIndex + 1} / {totalPages} ページ
+                    {activePageSpec &&
+                      `（${activePageSpec.startMeasureIndex + 1}〜${activePageSpec.endMeasureIndex}小節）`}
+                  </span>
+                )}
+              </div>
+              <div
+                className={`${
+                  isPageMode ? 'mt-1' : 'mt-2'
+                } flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600`}
+              >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
                   <span className="tabular-nums text-stone-800">
                     ♩ = {song.tempo}
@@ -1160,7 +1559,7 @@ export const GrandStaffView = React.forwardRef<
                       {song.arrangementMeta.isManuallyEdited ? '（手動調整済）' : ''}
                     </span>
                   ) : (
-                    <span>{song.measureCount}小節</span>
+                    <span>{song.measureCount}小節（横4小節固定）</span>
                   )}
                 </div>
               </div>
@@ -1169,8 +1568,18 @@ export const GrandStaffView = React.forwardRef<
             {/* Per-System Score SVGs */}
             <div ref={svgHostRef} className="w-full space-y-2 print:space-y-3" />
 
-            <footer className="mt-3 text-center text-[10px] text-stone-400 print:mt-4">
-              PianoSketch — {song.measureCount}小節
+            <footer
+              className={`${
+                isPageMode ? 'mt-auto pt-2' : 'mt-3'
+              } text-center text-[10px] text-stone-400 print:mt-4`}
+            >
+              {isPageMode ? (
+                <span>
+                  画面の左半分タップで前のページ ◀ ／ ▶ 右半分タップで次のページ
+                </span>
+              ) : (
+                <span>PianoSketch — {song.measureCount}小節（横4小節固定）</span>
+              )}
             </footer>
           </article>
         </div>
