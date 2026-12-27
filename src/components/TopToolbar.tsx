@@ -106,10 +106,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     (isSavedInLibrary && !hasUnsavedChanges) || Boolean(saveFeedback);
 
   return (
-    <header className="shrink-0 border-b border-stone-200 bg-white/95 px-1.5 py-1 shadow-xs backdrop-blur-xs lg:px-3">
-      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-1 overflow-x-auto lg:gap-1.5">
+    <header className="shrink-0 border-b border-stone-200 bg-white/95 px-1 py-1 shadow-xs backdrop-blur-xs lg:px-3">
+      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-1 overflow-x-auto lg:gap-2">
         {/* Left: New + Library + Song Title + Save + Clear + Undo/Redo */}
-        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1.5">
           <div
             className="hidden items-center gap-1.5 pr-0.5 lg:flex"
             title={`PianoSketch (${isSampledPianoReady ? 'グランドピアノ音源' : '内蔵ピアノ音源'})`}
@@ -159,7 +159,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             onChange={(e) => onTitleChange(e.target.value)}
             aria-label="曲のタイトル"
             placeholder="曲のタイトル"
-            className="h-7 w-[70px] rounded-lg border border-stone-200 bg-stone-50 px-1.5 text-xs font-semibold text-stone-800 outline-hidden transition focus:border-blue-400 focus:bg-white lg:w-32 lg:px-2"
+            className="h-7 w-[64px] rounded-lg border border-stone-200 bg-stone-50 px-1.5 text-xs font-semibold text-stone-800 outline-hidden transition focus:border-blue-400 focus:bg-white lg:w-24 lg:px-2 xl:w-32"
           />
 
           <button
@@ -241,7 +241,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </div>
 
         {/* Center: Transport + Tempo */}
-        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1.5">
           <div className="flex items-center gap-0.5 rounded-lg border border-stone-200 bg-stone-50 p-0.5">
             <button
               type="button"
@@ -331,7 +331,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </div>
 
         {/* Right: Offline Guide Trigger + Per-Part Playback Toggles */}
-        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1.5">
           {showOfflineGuideButton && onOpenOfflineGuide && (
             <button
               type="button"
@@ -342,7 +342,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             >
               <Smartphone className="h-3.5 w-3.5 text-sky-600" />
               <span className="hidden xl:inline">オフライン手順</span>
-              <span className="hidden lg:inline xl:hidden">手順</span>
             </button>
           )}
 

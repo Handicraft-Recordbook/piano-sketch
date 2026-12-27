@@ -3,6 +3,7 @@ import { createTwinkleSampleSong } from '../sampleSongs';
 import {
   buildGrandStaffScore,
   buildPartMeasureItems,
+  computePlaybackAutoScrollLeft,
   computeStandPages,
   computeStandScoreLines,
   computeSystemsPerPage,
@@ -264,5 +265,65 @@ describe('scoreBuilder', () => {
     expect(interpolateStandPlayheadX(emptyMeasureMeta, 4)).toBe(150);
     expect(interpolateStandPlayheadX(emptyMeasureMeta, 8)).toBe(200);
     expect(interpolateStandPlayheadX(emptyMeasureMeta, 12)).toBe(250);
+  });
+
+  it('computes playback auto-scroll targets accurately for forward follow, end clamping, and loop rewind', () => {
+    // At start of song / comfortably inside viewport -> no scroll
+    expect(
+      computePlaybackAutoScrollLeft({
+        playheadPx: 0,
+        currentScrollLeft: 0,
+        visibleWidthPx: 1000,
+        maxScrollLeftPx: 2500,
+      })
+    ).toBeNull();
+    expect(
+      computePlaybackAutoScrollLeft({
+        playheadPx: 500,
+        currentScrollLeft: 0,
+        visibleWidthPx: 1000,
+        maxScrollLeftPx: 2500,
+      })
+    ).toBeNull();
+
+    // Crossing 82% threshold -> advances so playhead sits near 18% from left
+    expect(
+      computePlaybackAutoScrollLeft({
+        playheadPx: 850,
+        currentScrollLeft: 0,
+        visibleWidthPx: 1000,
+        maxScrollLeftPx: 2500,
+      })
+    ).toBe(670);
+
+    // Near end of song -> clamps to maxScrollLeftPx
+    expect(
+      computePlaybackAutoScrollLeft({
+        playheadPx: 3400,
+        currentScrollLeft: 2000,
+        visibleWidthPx: 1000,
+        maxScrollLeftPx: 2500,
+      })
+    ).toBe(2500);
+
+    // Loop / rewind back to start while scrolled right -> snaps back to 0
+    expect(
+      computePlaybackAutoScrollLeft({
+        playheadPx: 0,
+        currentScrollLeft: 1800,
+        visibleWidthPx: 1000,
+        maxScrollLeftPx: 2500,
+      })
+    ).toBe(0);
+
+    // No scrollable overflow -> null
+    expect(
+      computePlaybackAutoScrollLeft({
+        playheadPx: 900,
+        currentScrollLeft: 0,
+        visibleWidthPx: 1000,
+        maxScrollLeftPx: 0,
+      })
+    ).toBeNull();
   });
 });

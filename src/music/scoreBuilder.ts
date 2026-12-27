@@ -475,6 +475,34 @@ export function interpolateStandPlayheadX(
 }
 
 /**
+ * Computes the next horizontal `scrollLeft` needed to keep a playback cursor
+ * comfortably inside the visible viewport, or `null` when no scroll is needed.
+ */
+export function computePlaybackAutoScrollLeft(params: {
+  playheadPx: number;
+  currentScrollLeft: number;
+  visibleWidthPx: number;
+  maxScrollLeftPx: number;
+}): number | null {
+  const { playheadPx, currentScrollLeft, visibleWidthPx, maxScrollLeftPx } = params;
+  if (visibleWidthPx <= 0 || maxScrollLeftPx <= 0) return null;
+
+  const leftGuard = currentScrollLeft <= 1 ? 0 : Math.min(24, visibleWidthPx * 0.1);
+  const rightThreshold = currentScrollLeft + visibleWidthPx * 0.82;
+
+  if (playheadPx >= currentScrollLeft + leftGuard && playheadPx <= rightThreshold) {
+    return null;
+  }
+
+  const target = Math.max(
+    0,
+    Math.min(maxScrollLeftPx, playheadPx - visibleWidthPx * 0.18)
+  );
+  if (Math.abs(target - currentScrollLeft) < 1) return null;
+  return target;
+}
+
+/**
  * Computes evenly justified system line breaks and per-measure widths for Music Stand Mode.
  */
 export function computeStandScoreLines(

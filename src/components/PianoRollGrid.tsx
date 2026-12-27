@@ -18,11 +18,15 @@ import {
   midiToNoteName,
   midiToSolfegeJa,
 } from '../music/pitchUtils';
+import { computePlaybackAutoScrollLeft } from '../music/scoreBuilder';
 import type { NoteDurationOption, NoteEvent, PartId, Song } from '../types/music';
 import { SongMinimap, type SongMinimapHandle } from './SongMinimap';
 
 export interface PianoRollGridHandle {
-  setPlayheadStep: (step: number | null) => void;
+  setPlayheadStep: (
+    step: number | null,
+    options?: { autoFollow?: boolean }
+  ) => void;
   scrollToMeasure: (measureFloat: number) => void;
 }
 
@@ -429,7 +433,10 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
     useImperativeHandle(
       ref,
       () => ({
-        setPlayheadStep: (step: number | null) => {
+        setPlayheadStep: (
+          step: number | null,
+          options?: { autoFollow?: boolean }
+        ) => {
           minimapRef.current?.setPlayheadStep(step);
           const el = playheadRef.current;
           if (!el) return;
@@ -440,6 +447,36 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
           const x = Math.max(0, Math.min(gridWidth, step * pxPerTick));
           el.style.opacity = '1';
           el.style.transform = `translate3d(${x}px, 0, 0)`;
+
+          if (options?.autoFollow) {
+            const container = scrollContainerRef.current;
+            if (!container) return;
+            const visibleWidthPx = Math.max(
+              1,
+              container.clientWidth - KEYBOARD_WIDTH
+            );
+            const maxScrollLeftPx = Math.max(
+              0,
+              container.scrollWidth - container.clientWidth
+            );
+            const nextLeft = computePlaybackAutoScrollLeft({
+              playheadPx: x,
+              currentScrollLeft: container.scrollLeft,
+              visibleWidthPx,
+              maxScrollLeftPx,
+            });
+            if (nextLeft !== null) {
+              programmaticScrollUntilRef.current = performance.now() + 200;
+              lastScrollLeftRef.current = nextLeft;
+              container.scrollLeft = nextLeft;
+              syncViewportRangeState();
+              const measureWidthPx = Math.max(
+                1,
+                colsPerMeasureRef.current * colWidthRef.current
+              );
+              onHorizontalScrollMeasureRef.current?.(nextLeft / measureWidthPx);
+            }
+          }
         },
         scrollToMeasure: (measureFloat: number) => {
           const container = scrollContainerRef.current;

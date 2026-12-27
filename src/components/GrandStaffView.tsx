@@ -30,6 +30,7 @@ import {
 import {
   STAND_FIXED_MEASURES_PER_LINE,
   buildGrandStaffScore,
+  computePlaybackAutoScrollLeft,
   computeStandPages,
   computeStandScoreLines,
   computeSystemsPerPage,
@@ -46,7 +47,10 @@ import type { ChordSlotScope } from '../music/leftHandArranger';
 import type { KeySignatureId, NoteEvent, PartId, Song } from '../types/music';
 
 export interface GrandStaffViewHandle {
-  setPlayheadStep: (step: number | null) => void;
+  setPlayheadStep: (
+    step: number | null,
+    options?: { autoFollow?: boolean }
+  ) => void;
   scrollToStart: () => void;
   scrollToMeasure: (measureFloat: number) => void;
 }
@@ -93,6 +97,9 @@ interface CompactChunkCacheEntry {
   signature: string;
   el: HTMLDivElement;
   svg: SVGSVGElement | null;
+  playheadEl: SVGLineElement | null;
+  playheadMeta: StandMeasurePlayheadMeta[];
+  globalOffsetBase: number;
   width: number;
   height: number;
   notes: RenderedNoteRef[];
@@ -689,6 +696,8 @@ export const GrandStaffView = React.forwardRef<
   timeSignatureRef.current = song.timeSignature;
 
   const compactChunksRef = useRef<Map<number, CompactChunkCacheEntry>>(new Map());
+  const compactMeasuresMetaRef = useRef<StandMeasurePlayheadMeta[]>([]);
+  const activeCompactPlayheadChunkIdxRef = useRef<number>(-1);
   const compactMeasureOffsetsRef = useRef<number[]>([22]);
   const programmaticScrollUntilRef = useRef<number>(0);
   const lastScrollLeftRef = useRef<number>(0);
@@ -865,9 +874,11 @@ export const GrandStaffView = React.forwardRef<
   useImperativeHandle(
     ref,
     () => ({
-      setPlayheadStep: (step: number | null) => {
+      setPlayheadStep: (
+        step: number | null,
+        options?: { autoFollow?: boolean }
+      ) => {
         const refs = renderedNotesRef.current;
-        let activeMeasureX: number | null = null;
 
         for (let i = 0; i < refs.length; i++) {
           const entry = refs[i];
@@ -880,36 +891,81 @@ export const GrandStaffView = React.forwardRef<
 
           if (isActive) {
             entry.el.classList.add(cls);
-            if (activeMeasureX === null) {
-              activeMeasureX = entry.measureX;
-            }
           } else {
             entry.el.classList.remove(cls);
           }
         }
 
         if (!isStandMode) {
-          // Auto-follow active measure in compact horizontal view
-          if (
-            activeMeasureX !== null &&
-            activeMeasureX !== lastScrolledMeasureXRef.current
-          ) {
-            lastScrolledMeasureXRef.current = activeMeasureX;
-            const container = scrollContainerRef.current;
-            if (container) {
-              const scale = effectiveScaleRef.current;
-              const scaledMeasureX = activeMeasureX * scale;
-              const leftEdge = container.scrollLeft;
-              const rightEdge = leftEdge + container.clientWidth;
+          const chunks = compactChunksRef.current;
+          const measuresMeta = compactMeasuresMetaRef.current;
+
+          const hidePrevCompactPlayhead = () => {
+            const prevIdx = activeCompactPlayheadChunkIdxRef.current;
+            if (prevIdx >= 0) {
+              chunks.get(prevIdx)?.playheadEl?.setAttribute(
+                'visibility',
+                'hidden'
+              );
+            }
+            activeCompactPlayheadChunkIdxRef.current = -1;
+          };
+
+          if (step === null || measuresMeta.length === 0) {
+            hidePrevCompactPlayhead();
+          } else {
+            const ticksPerMeasure = getTicksPerMeasure(timeSignatureRef.current);
+            const measureIndex = Math.max(
+              0,
+              Math.min(
+                measuresMeta.length - 1,
+                Math.floor(Math.max(0, step) / ticksPerMeasure)
+              )
+            );
+            const meta = measuresMeta[measureIndex];
+            const chunk = meta ? chunks.get(meta.lineIndex) : undefined;
+
+            if (meta && chunk) {
               if (
-                scaledMeasureX < leftEdge + 24 ||
-                scaledMeasureX + 230 * scale > rightEdge
+                activeCompactPlayheadChunkIdxRef.current !== meta.lineIndex &&
+                activeCompactPlayheadChunkIdxRef.current >= 0
               ) {
-                programmaticScrollUntilRef.current = performance.now() + 450;
-                container.scrollTo({
-                  left: Math.max(0, scaledMeasureX - 48 * scale),
-                  behavior: 'smooth',
-                });
+                chunks
+                  .get(activeCompactPlayheadChunkIdxRef.current)
+                  ?.playheadEl?.setAttribute('visibility', 'hidden');
+              }
+              activeCompactPlayheadChunkIdxRef.current = meta.lineIndex;
+
+              const localX = interpolateStandPlayheadX(meta, step);
+              if (chunk.playheadEl) {
+                const xStr = localX.toFixed(1);
+                chunk.playheadEl.setAttribute('x1', xStr);
+                chunk.playheadEl.setAttribute('x2', xStr);
+                chunk.playheadEl.setAttribute('visibility', 'visible');
+              }
+
+              // Safety off-screen guard only; PianoRollGrid leads auto-scroll in sync
+              if (options?.autoFollow) {
+                const container = scrollContainerRef.current;
+                if (container) {
+                  const scaledPlayheadX =
+                    (chunk.globalOffsetBase + localX) * effectiveScaleRef.current;
+                  const maxScrollLeftPx = Math.max(
+                    0,
+                    container.scrollWidth - container.clientWidth
+                  );
+                  const nextLeft = computePlaybackAutoScrollLeft({
+                    playheadPx: scaledPlayheadX,
+                    currentScrollLeft: container.scrollLeft,
+                    visibleWidthPx: container.clientWidth,
+                    maxScrollLeftPx,
+                  });
+                  if (nextLeft !== null) {
+                    programmaticScrollUntilRef.current = performance.now() + 200;
+                    lastScrollLeftRef.current = nextLeft;
+                    container.scrollLeft = nextLeft;
+                  }
+                }
               }
             }
           }
@@ -989,20 +1045,36 @@ export const GrandStaffView = React.forwardRef<
       scrollToStart: () => {
         lastScrolledMeasureXRef.current = -1;
         lastScrolledLineIndexRef.current = -1;
-        const prevIdx = activeStandPlayheadLineIdxRef.current;
-        if (prevIdx >= 0) {
-          standSystemsRef.current[prevIdx]?.playheadEl?.setAttribute(
+        const prevStandIdx = activeStandPlayheadLineIdxRef.current;
+        if (prevStandIdx >= 0) {
+          standSystemsRef.current[prevStandIdx]?.playheadEl?.setAttribute(
             'visibility',
             'hidden'
           );
           activeStandPlayheadLineIdxRef.current = -1;
         }
+        const prevCompactIdx = activeCompactPlayheadChunkIdxRef.current;
+        if (prevCompactIdx >= 0) {
+          compactChunksRef.current
+            .get(prevCompactIdx)
+            ?.playheadEl?.setAttribute('visibility', 'hidden');
+          activeCompactPlayheadChunkIdxRef.current = -1;
+        }
         if (isStandModeRef.current) {
           currentPageRef.current = 0;
           setCurrentPage(0);
+          programmaticScrollUntilRef.current = performance.now() + 450;
+          scrollContainerRef.current?.scrollTo({
+            left: 0,
+            top: 0,
+            behavior: 'smooth',
+          });
+        } else if (scrollContainerRef.current) {
+          programmaticScrollUntilRef.current = performance.now() + 200;
+          lastScrollLeftRef.current = 0;
+          scrollContainerRef.current.scrollLeft = 0;
+          scrollContainerRef.current.scrollTop = 0;
         }
-        programmaticScrollUntilRef.current = performance.now() + 450;
-        scrollContainerRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
       },
       scrollToMeasure: (measureFloat: number) => {
         if (isStandModeRef.current) return;
@@ -1188,6 +1260,7 @@ export const GrandStaffView = React.forwardRef<
       const compactHeight = 214;
       const scale = effectiveScaleRef.current;
       const nextRenderedNotes: RenderedNoteRef[] = [];
+      const nextMeasuresMeta: StandMeasurePlayheadMeta[] = [];
 
       for (let chunkIdx = 0; chunkIdx < numChunks; chunkIdx++) {
         const startIdx = chunkIdx * COMPACT_CHUNK_SIZE;
@@ -1223,6 +1296,9 @@ export const GrandStaffView = React.forwardRef<
           for (let i = 0; i < existing.notes.length; i++) {
             nextRenderedNotes.push(existing.notes[i]);
           }
+          for (let i = 0; i < existing.playheadMeta.length; i++) {
+            nextMeasuresMeta.push(existing.playheadMeta[i]);
+          }
           continue;
         }
 
@@ -1233,7 +1309,9 @@ export const GrandStaffView = React.forwardRef<
           host.appendChild(chunkDiv);
         }
 
+        const chunkGlobalOffsetBase = isFirstChunk ? 0 : offsets[startIdx];
         const chunkNotes: RenderedNoteRef[] = [];
+        const chunkPlayheadMeta: StandMeasurePlayheadMeta[] = [];
         const svg = renderSystemIntoContainer({
           container: chunkDiv,
           line: { startIdx, endIdx, widths },
@@ -1251,8 +1329,11 @@ export const GrandStaffView = React.forwardRef<
           renderedNotes: chunkNotes,
           showStartChrome: isFirstChunk,
           suppressEndBarline: !isLastChunk,
-          globalOffsetBase: isFirstChunk ? 0 : offsets[startIdx],
+          globalOffsetBase: chunkGlobalOffsetBase,
           interactiveChords,
+          lineIndex: chunkIdx,
+          collectPlayheadMeta: chunkPlayheadMeta,
+          appendPlayheadLine: true,
         });
 
         if (svg) {
@@ -1264,10 +1345,17 @@ export const GrandStaffView = React.forwardRef<
           svg.style.overflow = 'visible';
         }
 
+        const playheadEl = svg?.querySelector(
+          '.stand-playhead-line'
+        ) as SVGLineElement | null;
+
         chunkMap.set(chunkIdx, {
           signature,
           el: chunkDiv,
           svg,
+          playheadEl,
+          playheadMeta: chunkPlayheadMeta,
+          globalOffsetBase: chunkGlobalOffsetBase,
           width: chunkSvgWidth,
           height: compactHeight,
           notes: chunkNotes,
@@ -1276,14 +1364,21 @@ export const GrandStaffView = React.forwardRef<
         for (let i = 0; i < chunkNotes.length; i++) {
           nextRenderedNotes.push(chunkNotes[i]);
         }
+        for (let i = 0; i < chunkPlayheadMeta.length; i++) {
+          nextMeasuresMeta.push(chunkPlayheadMeta[i]);
+        }
       }
 
+      nextMeasuresMeta.sort((a, b) => a.measureIndex - b.measureIndex);
+      compactMeasuresMetaRef.current = nextMeasuresMeta;
       renderedNotesRef.current = nextRenderedNotes;
       return;
     }
 
     // Music Stand Mode: always 4 measures per line, responsive SVG scale, playhead line & geometry capture
     compactChunksRef.current.clear();
+    compactMeasuresMetaRef.current = [];
+    activeCompactPlayheadChunkIdxRef.current = -1;
     host.innerHTML = '';
     renderedNotesRef.current = [];
     standSystemsRef.current = [];

@@ -279,16 +279,17 @@ export default function App() {
   useEffect(() => {
     if (!isPlaying) {
       const step = audioEngineRef.current?.getCurrentStep() ?? 0;
-      gridRef.current?.setPlayheadStep(step > 0 ? step : null);
-      scoreRef.current?.setPlayheadStep(isStandMode && step > 0 ? step : null);
+      const pausedOrNull = step > 0 ? step : null;
+      gridRef.current?.setPlayheadStep(pausedOrNull);
+      scoreRef.current?.setPlayheadStep(pausedOrNull);
       return;
     }
 
     let rafId = 0;
     const tick = () => {
       const step = audioEngineRef.current?.getCurrentStep() ?? 0;
-      gridRef.current?.setPlayheadStep(step);
-      scoreRef.current?.setPlayheadStep(step);
+      gridRef.current?.setPlayheadStep(step, { autoFollow: true });
+      scoreRef.current?.setPlayheadStep(step, { autoFollow: true });
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -406,6 +407,7 @@ export default function App() {
     if (!engine) return;
     engine.stop();
     gridRef.current?.setPlayheadStep(null);
+    gridRef.current?.scrollToMeasure(0);
     scoreRef.current?.setPlayheadStep(null);
     scoreRef.current?.scrollToStart();
   }, []);
@@ -570,6 +572,7 @@ export default function App() {
   const handleSeekStep = useCallback((step: number) => {
     audioEngineRef.current?.seek(step);
     gridRef.current?.setPlayheadStep(step);
+    scoreRef.current?.setPlayheadStep(step);
   }, []);
 
   const handleChangeMeasureCount = useCallback((nextCount: number) => {
@@ -811,6 +814,7 @@ export default function App() {
       await flushPendingAutoSaveIfNeeded(song, isSavedInLibrary);
       audioEngineRef.current?.stop();
       gridRef.current?.setPlayheadStep(null);
+      gridRef.current?.scrollToMeasure(0);
       scoreRef.current?.setPlayheadStep(null);
       scoreRef.current?.scrollToStart();
       setArrangeStatus(null);
@@ -847,6 +851,7 @@ export default function App() {
     await flushPendingAutoSaveIfNeeded(song, isSavedInLibrary);
     audioEngineRef.current?.stop();
     gridRef.current?.setPlayheadStep(null);
+    gridRef.current?.scrollToMeasure(0);
     scoreRef.current?.setPlayheadStep(null);
     scoreRef.current?.scrollToStart();
     setArrangeStatus(null);

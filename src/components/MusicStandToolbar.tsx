@@ -68,8 +68,8 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
   onPrint,
 }) => {
   return (
-    <header className="shrink-0 border-b border-stone-200 bg-white/95 px-1.5 py-1 shadow-xs backdrop-blur-xs print:hidden lg:px-3">
-      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-1 overflow-x-auto lg:gap-1.5">
+    <header className="shrink-0 border-b border-stone-200 bg-white/95 px-1 py-1 shadow-xs backdrop-blur-xs print:hidden lg:px-3">
+      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-1 overflow-x-auto lg:gap-3">
         {/* Left: Back to Editor */}
         <div className="flex shrink-0 items-center">
           <button
@@ -85,7 +85,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
         </div>
 
         {/* Center: Practice Transport + Tempo */}
-        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+        <div className="flex shrink-0 items-center gap-1 lg:gap-2">
           <div className="flex items-center gap-0.5 rounded-lg border border-stone-200 bg-stone-50 p-0.5">
             <button
               type="button"
@@ -164,7 +164,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
         </div>
 
         {/* Right: Practice Mute Toggles, Chords, Scroll/Page-Turn Toggle, Wake Lock, Print/PDF */}
-        <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+        <div className="flex shrink-0 items-center gap-1 lg:gap-2">
           <button
             type="button"
             onClick={onToggleMelody}
@@ -206,7 +206,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
             onClick={onToggleMetronome}
             aria-pressed={metronomeEnabled}
             aria-label="メトロノーム"
-            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
               metronomeEnabled
                 ? 'border-amber-400 bg-amber-500 text-white shadow-xs'
                 : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
@@ -227,7 +227,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               onClick={onToggleShowChords}
               aria-pressed={showChords}
               aria-label={`コード表示 ${showChords ? 'ON' : 'OFF'}`}
-              className={`inline-flex h-7 shrink-0 items-center rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 ${
+              className={`inline-flex h-7 shrink-0 items-center rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 ${
                 showChords
                   ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
@@ -281,22 +281,22 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               type="button"
               onClick={onToggleWakeLock}
               aria-pressed={wakeLockEnabled}
-              aria-label="画面消灯防止（常時点灯）"
+              aria-label="画面スリープOFF"
               title={
                 wakeLockEnabled
                   ? wakeLockActive
-                    ? '常時点灯 ON（画面の消灯を防止中）'
-                    : '常時点灯 ON'
-                  : '常時点灯 OFF'
+                    ? 'スリープOFF 有効（画面の消灯を防止中）'
+                    : 'スリープOFF 有効'
+                  : 'スリープOFF 無効（通常通りスリープ）'
               }
-              className={`inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border px-1.5 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:gap-1 lg:px-2 lg:text-[11px] ${
+              className={`inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border px-1 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:gap-1 lg:px-2 lg:text-[11px] ${
                 wakeLockEnabled
-                  ? 'border-amber-300 bg-amber-50 text-amber-800'
-                  : 'border-stone-200 bg-white text-stone-500 hover:bg-stone-100'
+                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
+                  : 'border-stone-400 bg-stone-400 text-white hover:bg-stone-500'
               }`}
             >
               <Sun className="h-3.5 w-3.5" />
-              <span>常時点灯</span>
+              <span>スリープOFF</span>
             </button>
           )}
 
