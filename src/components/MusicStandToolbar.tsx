@@ -79,8 +79,8 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
             className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-300 bg-white px-1.5 text-[11px] font-bold whitespace-nowrap text-stone-700 shadow-2xs transition hover:bg-stone-100 active:scale-[0.98] lg:gap-1 lg:px-2"
           >
             <ArrowLeft className="h-3.5 w-3.5 text-stone-600" />
-            <span className="lg:hidden">戻る</span>
-            <span className="hidden lg:inline">編集に戻る</span>
+            <span className="xl:hidden">戻る</span>
+            <span className="hidden xl:inline">編集に戻る</span>
           </button>
         </div>
 
@@ -233,8 +233,8 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
               }`}
             >
-              <span className="lg:hidden">コード</span>
-              <span className="hidden lg:inline">
+              <span className="xl:hidden">コード</span>
+              <span className="hidden xl:inline">
                 コード {showChords ? 'ON' : 'OFF'}
               </span>
             </button>
@@ -281,21 +281,22 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               type="button"
               onClick={onToggleWakeLock}
               aria-pressed={wakeLockEnabled}
-              aria-label="画面消灯防止"
+              aria-label="画面消灯防止（常時点灯）"
               title={
                 wakeLockEnabled
                   ? wakeLockActive
-                    ? '画面消灯防止 ON（点灯維持中）'
-                    : '画面消灯防止 ON'
-                  : '画面消灯防止 OFF'
+                    ? '常時点灯 ON（画面の消灯を防止中）'
+                    : '常時点灯 ON'
+                  : '常時点灯 OFF'
               }
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition active:scale-95 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border px-1.5 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:gap-1 lg:px-2 lg:text-[11px] ${
                 wakeLockEnabled
-                  ? 'border-amber-300 bg-amber-50 text-amber-700'
-                  : 'border-stone-200 bg-white text-stone-400 hover:bg-stone-100'
+                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                  : 'border-stone-200 bg-white text-stone-500 hover:bg-stone-100'
               }`}
             >
               <Sun className="h-3.5 w-3.5" />
+              <span>常時点灯</span>
             </button>
           )}
 
@@ -306,8 +307,8 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
             className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-800 bg-stone-900 px-1.5 text-[11px] font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-stone-800 active:scale-[0.98] lg:gap-1 lg:px-2"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span className="lg:hidden">印刷</span>
-            <span className="hidden lg:inline">印刷/PDF</span>
+            <span className="xl:hidden">印刷</span>
+            <span className="hidden xl:inline">印刷/PDF</span>
           </button>
         </div>
       </div>
