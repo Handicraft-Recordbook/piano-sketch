@@ -22,6 +22,9 @@ function cloneSong(song: Song): Song {
       ? {
           ...song.arrangementMeta,
           chordsByMeasure: [...song.arrangementMeta.chordsByMeasure],
+          lockedMeasures: song.arrangementMeta.lockedMeasures
+            ? [...song.arrangementMeta.lockedMeasures]
+            : undefined,
         }
       : undefined,
   };

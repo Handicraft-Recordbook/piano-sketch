@@ -412,7 +412,7 @@ export default function App() {
     if (engine.getIsPlaying()) {
       engine.pause();
     } else if (viewMode === 'game') {
-      void engine.play(undefined, { leadInSteps: 8 });
+      void engine.play(undefined, { leadInSteps: 16 });
     } else {
       void engine.play();
     }
@@ -599,6 +599,9 @@ export default function App() {
             (_, idx) => prev.arrangementMeta!.chordsByMeasure[idx] ?? ''
           )
         : undefined;
+      const nextLocked = prev.arrangementMeta?.lockedMeasures
+        ? prev.arrangementMeta.lockedMeasures.filter((m) => m < clampedCount)
+        : undefined;
 
       return commitSongChange(h, {
         ...prev,
@@ -612,22 +615,97 @@ export default function App() {
           ? {
               ...prev.arrangementMeta,
               chordsByMeasure: nextChords ?? prev.arrangementMeta.chordsByMeasure,
+              lockedMeasures:
+                nextLocked && nextLocked.length > 0 ? nextLocked : undefined,
             }
           : undefined,
       });
     });
   }, []);
 
+  const lockedMeasures = useMemo(
+    () => song.arrangementMeta?.lockedMeasures ?? [],
+    [song.arrangementMeta?.lockedMeasures]
+  );
+  const lockedMeasuresSet = useMemo(
+    () => new Set(lockedMeasures),
+    [lockedMeasures]
+  );
+
+  const handleToggleLockMeasure = useCallback((measureIndex: number) => {
+    userEditedBeforeLoadRef.current = true;
+    setHasUnsavedChanges(true);
+    let nowLocked = false;
+    setHistory((h) => {
+      const prev = h.present;
+      if (measureIndex < 0 || measureIndex >= prev.measureCount) return h;
+      const prevLocked = prev.arrangementMeta?.lockedMeasures ?? [];
+      const set = new Set(prevLocked);
+      if (set.has(measureIndex)) {
+        set.delete(measureIndex);
+        nowLocked = false;
+      } else {
+        set.add(measureIndex);
+        nowLocked = true;
+      }
+      const nextLocked = Array.from(set).sort((a, b) => a - b);
+      const baseMeta = prev.arrangementMeta ?? {
+        difficulty: leftHandDifficulty,
+        style: 'standard' as const,
+        chordsByMeasure: Array.from({ length: prev.measureCount }, () => ''),
+        isManuallyEdited: prev.tracks.leftHand.length > 0,
+      };
+      return commitSongChange(h, {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        arrangementMeta: {
+          ...baseMeta,
+          lockedMeasures: nextLocked.length > 0 ? nextLocked : undefined,
+        },
+      });
+    });
+    setArrangeStatus(
+      nowLocked
+        ? `${measureIndex + 1}小節の左手とコードを固定しました`
+        : `${measureIndex + 1}小節の固定を解除しました`
+    );
+  }, [leftHandDifficulty]);
+
+  const handleUnlockAllMeasures = useCallback(() => {
+    userEditedBeforeLoadRef.current = true;
+    setHasUnsavedChanges(true);
+    setHistory((h) => {
+      const prev = h.present;
+      if (!prev.arrangementMeta?.lockedMeasures?.length) return h;
+      return commitSongChange(h, {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        arrangementMeta: {
+          ...prev.arrangementMeta,
+          lockedMeasures: undefined,
+        },
+      });
+    });
+    setArrangeStatus('すべての小節の固定を解除しました');
+  }, []);
+
   const runArrange = useCallback(
     (difficulty: LeftHandDifficulty, nextVariation: number) => {
       userEditedBeforeLoadRef.current = true;
       setHasUnsavedChanges(true);
+      const prevLocked = (song.arrangementMeta?.lockedMeasures ?? []).filter(
+        (m) => m >= 0 && m < song.measureCount
+      );
       setHistory((h) => {
         const prev = h.present;
         if (prev.tracks.melody.length === 0) return h;
+        const hLocked = (prev.arrangementMeta?.lockedMeasures ?? []).filter(
+          (m) => m >= 0 && m < prev.measureCount
+        );
         const arranged = generateLeftHandPart(prev, {
           difficulty,
           variationIndex: nextVariation,
+          lockedMeasures: hLocked,
         });
         return commitSongChange(h, {
           ...prev,
@@ -641,6 +719,7 @@ export default function App() {
             style: arranged.style,
             chordsByMeasure: arranged.chordsByMeasure,
             isManuallyEdited: false,
+            lockedMeasures: hLocked.length > 0 ? hLocked : undefined,
           },
         });
       });
@@ -648,10 +727,12 @@ export default function App() {
       setLeftHandEnabled(true);
       audioEngineRef.current?.setLeftHandEnabled(true);
       setArrangeStatus(
-        `Lv.${difficulty}を作成（パターン${(nextVariation % 3) + 1}）`
+        prevLocked.length > 0
+          ? `Lv.${difficulty}を作成（固定${prevLocked.length}小節を維持）`
+          : `Lv.${difficulty}を作成（パターン${(nextVariation % 3) + 1}）`
       );
     },
-    []
+    [song.arrangementMeta?.lockedMeasures, song.measureCount]
   );
 
   const handleGenerateLeftHand = useCallback(() => {
@@ -707,6 +788,7 @@ export default function App() {
             style: h.present.arrangementMeta?.style ?? 'standard',
             chordsByMeasure: result.chordsByMeasure,
             isManuallyEdited: false,
+            lockedMeasures: h.present.arrangementMeta?.lockedMeasures,
           },
         })
       );
@@ -731,10 +813,37 @@ export default function App() {
     userEditedBeforeLoadRef.current = true;
     setHasUnsavedChanges(true);
     setChordPicker(null);
+    const hasLocked = lockedMeasures.length > 0;
     setHistory((h) => {
       const prev = h.present;
       if (prev.tracks.leftHand.length === 0 && !prev.arrangementMeta) {
         return h;
+      }
+      const lockedSet = new Set(prev.arrangementMeta?.lockedMeasures ?? []);
+      if (lockedSet.size > 0) {
+        const ticksPerMeasure = getTicksPerMeasure(prev.timeSignature);
+        const keptNotes = prev.tracks.leftHand.filter((n) =>
+          lockedSet.has(Math.floor(n.startStep / ticksPerMeasure))
+        );
+        const keptChords = Array.from({ length: prev.measureCount }, (_, m) =>
+          lockedSet.has(m)
+            ? prev.arrangementMeta?.chordsByMeasure?.[m] ?? ''
+            : ''
+        );
+        return commitSongChange(h, {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          tracks: {
+            ...prev.tracks,
+            leftHand: keptNotes,
+          },
+          arrangementMeta: prev.arrangementMeta
+            ? {
+                ...prev.arrangementMeta,
+                chordsByMeasure: keptChords,
+              }
+            : undefined,
+        });
       }
       return commitSongChange(h, {
         ...prev,
@@ -746,8 +855,12 @@ export default function App() {
         arrangementMeta: undefined,
       });
     });
-    setArrangeStatus('左手伴奏を削除しました');
-  }, []);
+    setArrangeStatus(
+      hasLocked
+        ? '固定中の小節を残して左手を削除しました'
+        : '左手伴奏を削除しました'
+    );
+  }, [lockedMeasures.length]);
 
   // Song Library Persistence Handlers
   const flushPendingAutoSaveIfNeeded = useCallback(
@@ -1038,6 +1151,8 @@ export default function App() {
                 onNextVariation={handleNextVariation}
                 onJumpToLeftHandEdit={() => setActivePart('leftHand')}
                 onClearLeftHand={handleClearLeftHand}
+                lockedMeasureCount={lockedMeasures.length}
+                onUnlockAllMeasures={handleUnlockAllMeasures}
               />
 
               <EditorControlBar
@@ -1068,6 +1183,8 @@ export default function App() {
                 onPreviewPitch={handlePreviewPitch}
                 onSeekStep={handleSeekStep}
                 onHorizontalScrollMeasure={(m) => scoreRef.current?.scrollToMeasure(m)}
+                lockedMeasures={lockedMeasuresSet}
+                onToggleLockMeasure={handleToggleLockMeasure}
               />
             </>
           )}
@@ -1096,6 +1213,8 @@ export default function App() {
           candidates={chordCandidates}
           onSelectChord={handleSelectChordFromPicker}
           onClose={() => setChordPicker(null)}
+          isMeasureLocked={lockedMeasuresSet.has(chordPicker.measureIndex)}
+          onToggleLockMeasure={() => handleToggleLockMeasure(chordPicker.measureIndex)}
         />
       )}
 

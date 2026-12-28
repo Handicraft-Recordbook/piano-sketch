@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { Lock, Unlock, X } from 'lucide-react';
 import type {
   ChordCandidateInfo,
   ChordSlotScope,
@@ -12,6 +12,8 @@ interface ChordPickerPopoverProps {
   candidates: ChordCandidateInfo[];
   onSelectChord: (chordName: string) => void;
   onClose: () => void;
+  isMeasureLocked: boolean;
+  onToggleLockMeasure: () => void;
 }
 
 export const ChordPickerPopover: React.FC<ChordPickerPopoverProps> = ({
@@ -21,6 +23,8 @@ export const ChordPickerPopover: React.FC<ChordPickerPopoverProps> = ({
   candidates,
   onSelectChord,
   onClose,
+  isMeasureLocked,
+  onToggleLockMeasure,
 }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -46,10 +50,10 @@ export const ChordPickerPopover: React.FC<ChordPickerPopoverProps> = ({
       anchorRect.left + anchorRect.width / 2 - popoverWidth / 2
     )
   );
-  const fitsBelow = anchorRect.bottom + 240 <= viewportH;
+  const fitsBelow = anchorRect.bottom + 290 <= viewportH;
   const top = fitsBelow
     ? anchorRect.bottom + 6
-    : Math.max(12, anchorRect.top - 230);
+    : Math.max(12, anchorRect.top - 280);
 
   const scopeSuffix =
     scope === 'first' ? '（前半）' : scope === 'second' ? '（後半）' : '';
@@ -120,6 +124,31 @@ export const ChordPickerPopover: React.FC<ChordPickerPopoverProps> = ({
               </button>
             );
           })}
+        </div>
+
+        <div className="mt-2.5 border-t border-stone-100 pt-2">
+          <button
+            type="button"
+            aria-pressed={isMeasureLocked}
+            onClick={onToggleLockMeasure}
+            className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-bold transition active:scale-[0.98] ${
+              isMeasureLocked
+                ? 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200'
+                : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900'
+            }`}
+          >
+            {isMeasureLocked ? (
+              <>
+                <Lock className="h-3.5 w-3.5" />
+                <span>この小節を固定中（タップで解除）</span>
+              </>
+            ) : (
+              <>
+                <Unlock className="h-3.5 w-3.5" />
+                <span>この小節の左手とコードを固定</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>

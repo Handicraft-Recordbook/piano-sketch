@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Shuffle, Trash2, Wand2 } from 'lucide-react';
+import { ArrowRight, Lock, Shuffle, Trash2, Wand2 } from 'lucide-react';
 import type { LeftHandDifficulty } from '../types/music';
 
 interface LeftHandGeneratorBarProps {
@@ -14,6 +14,8 @@ interface LeftHandGeneratorBarProps {
   onNextVariation: () => void;
   onJumpToLeftHandEdit: () => void;
   onClearLeftHand: () => void;
+  lockedMeasureCount: number;
+  onUnlockAllMeasures: () => void;
 }
 
 const DIFFICULTY_OPTIONS: ReadonlyArray<{
@@ -40,9 +42,11 @@ export const LeftHandGeneratorBar: React.FC<LeftHandGeneratorBarProps> = ({
   onNextVariation,
   onJumpToLeftHandEdit,
   onClearLeftHand,
+  lockedMeasureCount,
+  onUnlockAllMeasures,
 }) => {
   const [pendingAction, setPendingAction] = useState<
-    'generate' | 'variation' | null
+    'generate' | 'variation' | 'unlockAll' | null
   >(null);
 
   useEffect(() => {
@@ -75,6 +79,16 @@ export const LeftHandGeneratorBar: React.FC<LeftHandGeneratorBarProps> = ({
     }
     setPendingAction(null);
     onNextVariation();
+  };
+
+  const handleUnlockAllClick = () => {
+    if (lockedMeasureCount === 0) return;
+    if (pendingAction !== 'unlockAll') {
+      setPendingAction('unlockAll');
+      return;
+    }
+    setPendingAction(null);
+    onUnlockAllMeasures();
   };
 
   return (
@@ -121,10 +135,35 @@ export const LeftHandGeneratorBar: React.FC<LeftHandGeneratorBarProps> = ({
             </span>
           )}
 
-          {pendingAction !== null && (
+          {(pendingAction === 'generate' || pendingAction === 'variation') && (
             <span className="text-[11px] font-bold whitespace-nowrap text-amber-800">
               上書き？
             </span>
+          )}
+
+          {lockedMeasureCount > 0 && (
+            <button
+              type="button"
+              onClick={handleUnlockAllClick}
+              aria-label={
+                pendingAction === 'unlockAll'
+                  ? 'すべての小節の固定を解除しますか？'
+                  : `${lockedMeasureCount}小節固定中（2回タップで全解除）`
+              }
+              title="タップで固定を全解除（2回押しで確認）"
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] ${
+                pendingAction === 'unlockAll'
+                  ? 'border-amber-700 bg-amber-600 text-white hover:bg-amber-700'
+                  : 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200'
+              }`}
+            >
+              <Lock className="h-3 w-3" />
+              <span>
+                {pendingAction === 'unlockAll'
+                  ? '全解除？'
+                  : `${lockedMeasureCount}小節固定`}
+              </span>
+            </button>
           )}
 
           <button

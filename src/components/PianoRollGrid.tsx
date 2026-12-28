@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Lock, Unlock } from 'lucide-react';
 import {
   LEFT_HAND_RANGE,
   MELODY_RANGE,
@@ -50,6 +51,8 @@ interface PianoRollGridProps {
   onPreviewPitch: (pitch: number, part: PartId) => void;
   onSeekStep: (step: number) => void;
   onHorizontalScrollMeasure?: (startMeasureFloat: number) => void;
+  lockedMeasures?: ReadonlySet<number>;
+  onToggleLockMeasure?: (measureIndex: number) => void;
 }
 
 const BASE_COL_WIDTH = 26; // Base px per 8th-note column at zoom = 1.0
@@ -111,6 +114,8 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
       onPreviewPitch,
       onSeekStep,
       onHorizontalScrollMeasure,
+      lockedMeasures,
+      onToggleLockMeasure,
     },
     ref
   ) {
@@ -158,6 +163,21 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
     const totalCols = Math.ceil(totalTicks / UI_STEP_TICKS);
     const colsPerMeasure = ticksPerMeasure / UI_STEP_TICKS;
     const colsPerBeat = 4 / UI_STEP_TICKS; // 2 columns per quarter beat
+
+    const measuresWithAccompaniment = useMemo(() => {
+      const set = new Set<number>();
+      for (const n of song.tracks.leftHand) {
+        const m = Math.floor(n.startStep / ticksPerMeasure);
+        if (m >= 0 && m < song.measureCount) set.add(m);
+      }
+      const chords = song.arrangementMeta?.chordsByMeasure;
+      if (chords) {
+        for (let m = 0; m < song.measureCount; m++) {
+          if (chords[m]?.trim()) set.add(m);
+        }
+      }
+      return set;
+    }, [song.tracks.leftHand, song.arrangementMeta?.chordsByMeasure, song.measureCount, ticksPerMeasure]);
 
     const colWidth = Math.max(13, Math.round(BASE_COL_WIDTH * zoom));
     const pxPerTick = colWidth / UI_STEP_TICKS;
@@ -814,28 +834,73 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
                 height: RULER_HEIGHT,
               }}
             >
-              {Array.from({ length: song.measureCount }, (_, mIdx) => (
-                <div
-                  key={mIdx}
-                  className={`relative flex shrink-0 items-center border-r-2 border-stone-500/90 pl-1.5 text-[11px] font-bold text-white ${
-                    mIdx % 2 === 1 ? 'bg-stone-800/45' : ''
-                  }`}
-                  style={{ width: colsPerMeasure * colWidth, height: RULER_HEIGHT }}
-                >
-                  <span>{mIdx + 1}小節</span>
-                  {/* Beat ticks */}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-1.5">
-                    {Array.from({ length: song.timeSignature.numerator }, (_, bIdx) => (
-                      <div
-                        key={bIdx}
-                        className="flex-1 border-l border-stone-500/70 pl-0.5 text-[8px] leading-none font-semibold text-stone-300 first:border-l-0"
+              {Array.from({ length: song.measureCount }, (_, mIdx) => {
+                const isLocked = Boolean(lockedMeasures?.has(mIdx));
+                const showLockButton =
+                  Boolean(onToggleLockMeasure) &&
+                  (isLocked || measuresWithAccompaniment.has(mIdx));
+
+                return (
+                  <div
+                    key={mIdx}
+                    className={`relative flex shrink-0 items-center justify-between border-r-2 border-stone-500/90 pl-1.5 pr-1 text-[11px] font-bold text-white ${
+                      isLocked
+                        ? 'bg-amber-900/55'
+                        : mIdx % 2 === 1
+                          ? 'bg-stone-800/45'
+                          : ''
+                    }`}
+                    style={{ width: colsPerMeasure * colWidth, height: RULER_HEIGHT }}
+                  >
+                    <span className="truncate">{mIdx + 1}小節</span>
+                    {showLockButton && (
+                      <button
+                        type="button"
+                        aria-pressed={isLocked}
+                        aria-label={
+                          isLocked
+                            ? `${mIdx + 1}小節の左手とコードの固定を解除`
+                            : `${mIdx + 1}小節の左手とコードを固定`
+                        }
+                        title={
+                          isLocked
+                            ? '固定中（タップで解除）'
+                            : 'タップでこの小節の左手伴奏とコードを固定'
+                        }
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleLockMeasure?.(mIdx);
+                        }}
+                        className={`relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition active:scale-90 ${
+                          isLocked
+                            ? 'bg-amber-400 text-stone-950 shadow-2xs hover:bg-amber-300'
+                            : 'bg-stone-600/80 text-stone-200 hover:bg-stone-500 hover:text-white'
+                        }`}
                       >
-                        {bIdx > 0 ? bIdx + 1 : ''}
-                      </div>
-                    ))}
+                        {isLocked ? (
+                          <Lock className="h-3 w-3" />
+                        ) : (
+                          <Unlock className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
+                    {/* Beat ticks */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-1.5">
+                      {Array.from({ length: song.timeSignature.numerator }, (_, bIdx) => (
+                        <div
+                          key={bIdx}
+                          className="flex-1 border-l border-stone-500/70 pl-0.5 text-[8px] leading-none font-semibold text-stone-300 first:border-l-0"
+                        >
+                          {bIdx > 0 ? bIdx + 1 : ''}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Sticky Left Piano Keyboard */}

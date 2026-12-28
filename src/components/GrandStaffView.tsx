@@ -224,7 +224,8 @@ function appendInteractiveChordBadge(
   baselineY: number,
   measureIndex: number,
   scope: ChordSlotScope,
-  label: string
+  label: string,
+  isLocked: boolean
 ): void {
   if (!svg) return;
   const g = document.createElementNS(SVG_NS, 'g');
@@ -233,10 +234,15 @@ function appendInteractiveChordBadge(
   g.setAttribute('data-chord-measure', String(measureIndex));
   g.setAttribute('data-chord-scope', scope);
   g.setAttribute('data-chord-name', label);
-  g.setAttribute('aria-label', `${measureIndex + 1}小節のコード ${label} を変更`);
+  g.setAttribute('data-chord-locked', isLocked ? 'true' : 'false');
+  g.setAttribute(
+    'aria-label',
+    `${measureIndex + 1}小節のコード ${label}${isLocked ? '（固定中）' : ''} を変更`
+  );
   g.style.cursor = 'pointer';
 
-  const approxTextW = Math.max(12, label.length * 7.8);
+  const displayText = isLocked ? `🔒 ${label}` : label;
+  const approxTextW = Math.max(12, label.length * 7.8) + (isLocked ? 14 : 0);
   const pillWidth = Math.max(26, Math.round(approxTextW + 12));
   const rect = document.createElementNS(SVG_NS, 'rect');
   rect.setAttribute('class', 'chord-badge-bg');
@@ -245,18 +251,18 @@ function appendInteractiveChordBadge(
   rect.setAttribute('width', String(pillWidth));
   rect.setAttribute('height', '17');
   rect.setAttribute('rx', '5');
-  rect.setAttribute('fill', '#eef2ff');
-  rect.setAttribute('stroke', '#a5b4fc');
+  rect.setAttribute('fill', isLocked ? '#fef3c7' : '#eef2ff');
+  rect.setAttribute('stroke', isLocked ? '#f59e0b' : '#a5b4fc');
   rect.setAttribute('stroke-width', '1');
 
   const text = document.createElementNS(SVG_NS, 'text');
   text.setAttribute('x', String(x));
   text.setAttribute('y', String(baselineY));
-  text.setAttribute('fill', '#4338ca');
+  text.setAttribute('fill', isLocked ? '#92400e' : '#4338ca');
   text.setAttribute('font-family', 'system-ui, -apple-system, sans-serif');
   text.setAttribute('font-size', '12');
   text.setAttribute('font-weight', '700');
-  text.textContent = label;
+  text.textContent = displayText;
 
   g.appendChild(rect);
   g.appendChild(text);
@@ -437,6 +443,9 @@ function renderSystemIntoContainer({
     const chordText = showChords
       ? song.arrangementMeta?.chordsByMeasure?.[mIdx]
       : undefined;
+    const isMeasureLocked = Boolean(
+      song.arrangementMeta?.lockedMeasures?.includes(mIdx)
+    );
     if (chordText) {
       const chordParts = chordText
         .split(' / ')
@@ -455,7 +464,8 @@ function renderSystemIntoContainer({
             chordY,
             mIdx,
             'full',
-            chordParts[0]
+            chordParts[0],
+            isMeasureLocked
           );
         } else if (chordParts.length >= 2) {
           appendInteractiveChordBadge(
@@ -464,7 +474,8 @@ function renderSystemIntoContainer({
             chordY,
             mIdx,
             'first',
-            chordParts[0]
+            chordParts[0],
+            isMeasureLocked
           );
           appendInteractiveChordBadge(
             svg,
@@ -472,13 +483,14 @@ function renderSystemIntoContainer({
             chordY,
             mIdx,
             'second',
-            chordParts[1]
+            chordParts[1],
+            isMeasureLocked
           );
         }
       } else {
         context.save();
         context.setFont('system-ui, -apple-system, sans-serif', 12, 'bold');
-        context.setFillStyle('#4f46e5');
+        context.setFillStyle(isMeasureLocked ? '#b45309' : '#4f46e5');
         if (chordParts.length === 1) {
           context.fillText(chordParts[0], firstChordX, chordY);
         } else if (chordParts.length >= 2) {
@@ -621,6 +633,7 @@ function renderSystemIntoContainer({
 function buildChunkSignature(
   chunkMeasures: ScoreMeasure[],
   chunkChords: string[],
+  chunkLockedFlags: boolean[],
   widths: number[],
   song: Song,
   showChords: boolean,
@@ -657,6 +670,7 @@ function buildChunkSignature(
     cy: chordYOverride ?? null,
     w: widths,
     chords: showChords ? chunkChords : [],
+    lk: showChords ? chunkLockedFlags : [],
     acc: accidentalsUsed,
     measures: chunkMeasures,
   });
@@ -1307,10 +1321,16 @@ export const GrandStaffView = React.forwardRef<
           startIdx,
           endIdx
         );
+        const lockedList = song.arrangementMeta?.lockedMeasures ?? [];
+        const chunkLockedFlags = Array.from(
+          { length: endIdx - startIdx },
+          (_, offset) => lockedList.includes(startIdx + offset)
+        );
         const interactiveChords = Boolean(onChordTap);
         const signature = buildChunkSignature(
           chunkMeasures,
           chunkChords,
+          chunkLockedFlags,
           widths,
           song,
           showChords,

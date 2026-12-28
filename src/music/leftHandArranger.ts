@@ -25,6 +25,7 @@ export interface ChordSlot {
 export interface ArrangeLeftHandOptions {
   difficulty: LeftHandDifficulty;
   variationIndex?: number;
+  lockedMeasures?: ReadonlyArray<number>;
 }
 
 export interface ArrangeLeftHandResult {
@@ -538,9 +539,14 @@ function hasSevereAnchorClash(
 }
 
 /**
- * Estimates chord progression slots over all measures that contain melody notes.
+ * Estimates chord progression slots over all measures that contain melody notes
+ * (plus any locked measures that carry pinned chords so DP transitions bridge cleanly).
  */
-export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] {
+export function estimateChordSlots(
+  song: Song,
+  variationIndex = 0,
+  lockedMeasures?: ReadonlyArray<number>
+): ChordSlot[] {
   const melody = song.tracks.melody;
   if (melody.length === 0) return [];
 
@@ -549,6 +555,42 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
   const ticksPerMeasure = getTicksPerMeasure(song.timeSignature);
   const totalTicks = getTotalTicks(song);
   const variation = ((variationIndex % 3) + 3) % 3;
+
+  const lockedSet = new Set(
+    (lockedMeasures ?? []).filter((m) => m >= 0 && m < song.measureCount)
+  );
+  const workingPalette: ChordDef[] = [...palette];
+  const pinnedSlotChordIdx = new Map<string, number>();
+
+  const ensureInPalette = (name: string): number | undefined => {
+    const existing = workingPalette.findIndex((c) => c.name === name);
+    if (existing !== -1) return existing;
+    const found = findChordDefAcrossKeys(name, workingPalette);
+    if (!found) return undefined;
+    workingPalette.push(found);
+    return workingPalette.length - 1;
+  };
+
+  for (const m of lockedSet) {
+    const raw = song.arrangementMeta?.chordsByMeasure?.[m]?.trim() ?? '';
+    if (!raw) continue;
+    const parts = raw
+      .split(' / ')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length === 0) continue;
+
+    if (ticksPerMeasure === 16) {
+      const firstIdx = ensureInPalette(parts[0]);
+      const secondIdx =
+        parts.length >= 2 ? ensureInPalette(parts[1]) : firstIdx;
+      if (firstIdx !== undefined) pinnedSlotChordIdx.set(`${m}:0`, firstIdx);
+      if (secondIdx !== undefined) pinnedSlotChordIdx.set(`${m}:1`, secondIdx);
+    } else {
+      const idx = ensureInPalette(parts[0]);
+      if (idx !== undefined) pinnedSlotChordIdx.set(`${m}:0`, idx);
+    }
+  }
 
   const activeMeasures = new Set<number>();
   for (const n of melody) {
@@ -559,6 +601,11 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
       Math.floor(Math.max(0, endTick - 1) / ticksPerMeasure)
     );
     for (let m = startM; m <= endM; m++) {
+      activeMeasures.add(m);
+    }
+  }
+  for (const m of lockedSet) {
+    if (pinnedSlotChordIdx.has(`${m}:0`)) {
       activeMeasures.add(m);
     }
   }
@@ -592,7 +639,7 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
 
   if (rawSlots.length === 0) return [];
 
-  const numChords = palette.length;
+  const numChords = workingPalette.length;
   const dp: number[][] = Array.from({ length: rawSlots.length }, () =>
     new Array<number>(numChords).fill(-Infinity)
   );
@@ -600,14 +647,18 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
     new Array<number>(numChords).fill(0)
   );
 
+  const firstSlot = rawSlots[0];
+  const firstPinned = pinnedSlotChordIdx.get(
+    `${firstSlot.measureIndex}:${firstSlot.slotIndexInMeasure}`
+  );
   for (let c = 0; c < numChords; c++) {
-    const s = rawSlots[0];
+    if (firstPinned !== undefined && c !== firstPinned) continue;
     dp[0][c] = scoreChordEmission(
-      palette[c],
+      workingPalette[c],
       detectedKey,
       melody,
-      s.startStep,
-      s.startStep + s.durationSteps,
+      firstSlot.startStep,
+      firstSlot.startStep + firstSlot.durationSteps,
       true,
       rawSlots.length === 1,
       variation
@@ -619,10 +670,14 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
     const prevSlot = rawSlots[t - 1];
     const sameMeasure = s.measureIndex === prevSlot.measureIndex;
     const isLast = t === rawSlots.length - 1;
+    const pinnedIdx = pinnedSlotChordIdx.get(
+      `${s.measureIndex}:${s.slotIndexInMeasure}`
+    );
 
     for (let c = 0; c < numChords; c++) {
+      if (pinnedIdx !== undefined && c !== pinnedIdx) continue;
       const emission = scoreChordEmission(
-        palette[c],
+        workingPalette[c],
         detectedKey,
         melody,
         s.startStep,
@@ -635,11 +690,12 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
       let bestScore = -Infinity;
       let bestPrev = 0;
       for (let p = 0; p < numChords; p++) {
+        if (dp[t - 1][p] === -Infinity) continue;
         const candidate =
           dp[t - 1][p] +
           scoreChordTransition(
-            palette[p],
-            palette[c],
+            workingPalette[p],
+            workingPalette[c],
             sameMeasure,
             emission.hasMelody
           ) +
@@ -668,7 +724,7 @@ export function estimateChordSlots(song: Song, variationIndex = 0): ChordSlot[] 
   }
 
   return rawSlots.map((s, idx) => {
-    const chord = palette[chosenIndices[idx]];
+    const chord = workingPalette[chosenIndices[idx]];
     return {
       measureIndex: s.measureIndex,
       slotIndexInMeasure: s.slotIndexInMeasure,
@@ -1353,8 +1409,23 @@ export function generateLeftHandPart(
           ? 'bouncy'
           : 'standard';
 
-  const chordSlots = estimateChordSlots(song, variation);
-  const chordsByMeasure = Array.from({ length: song.measureCount }, () => '');
+  const ticksPerMeasure = getTicksPerMeasure(song.timeSignature);
+  const lockedList =
+    options.lockedMeasures ?? song.arrangementMeta?.lockedMeasures ?? [];
+  const lockedSet = new Set(
+    lockedList.filter((m) => m >= 0 && m < song.measureCount)
+  );
+  const preservedLockedNotes =
+    lockedSet.size > 0
+      ? song.tracks.leftHand.filter((n) =>
+          lockedSet.has(Math.floor(n.startStep / ticksPerMeasure))
+        )
+      : [];
+
+  const chordSlots = estimateChordSlots(song, variation, Array.from(lockedSet));
+  const chordsByMeasure = Array.from({ length: song.measureCount }, (_, m) =>
+    lockedSet.has(m) ? song.arrangementMeta?.chordsByMeasure?.[m] ?? '' : ''
+  );
 
   const slotsByMeasure = new Map<number, ChordSlot[]>();
   for (const slot of chordSlots) {
@@ -1363,6 +1434,7 @@ export function generateLeftHandPart(
     slotsByMeasure.set(slot.measureIndex, arr);
   }
   for (const [mIdx, slots] of slotsByMeasure.entries()) {
+    if (lockedSet.has(mIdx)) continue;
     if (slots.length === 1) {
       chordsByMeasure[mIdx] = slots[0].chordName;
     } else if (slots[0].chordName === slots[1].chordName) {
@@ -1374,7 +1446,7 @@ export function generateLeftHandPart(
 
   if (chordSlots.length === 0) {
     return {
-      notes: [],
+      notes: preservedLockedNotes,
       chordsByMeasure,
       chordSlots,
       style,
@@ -1382,12 +1454,16 @@ export function generateLeftHandPart(
   }
 
   const finalMeasureIndex = chordSlots[chordSlots.length - 1].measureIndex;
-  const notes = synthesizeLeftHandNotes(
+  const unlockedSlots = chordSlots.filter((s) => !lockedSet.has(s.measureIndex));
+  const unlockedNotes = synthesizeLeftHandNotes(
     song.tracks.melody,
-    chordSlots,
+    unlockedSlots,
     options.difficulty,
     variation,
     finalMeasureIndex
+  );
+  const notes = [...preservedLockedNotes, ...unlockedNotes].sort(
+    (a, b) => a.startStep - b.startStep || a.pitch - b.pitch
   );
 
   return {

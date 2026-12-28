@@ -52,6 +52,8 @@ export interface ArrangementMeta {
   style: 'standard' | 'ballad' | 'bouncy';
   chordsByMeasure: string[];
   isManuallyEdited: boolean;
+  /** Sorted unique 0-based measure indices whose left-hand notes and chord labels are locked. */
+  lockedMeasures?: number[];
 }
 
 export interface Song {

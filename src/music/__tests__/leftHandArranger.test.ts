@@ -423,4 +423,77 @@ describe('leftHandArranger', () => {
     expect(collapsed?.chordsByMeasure[0]).toBe('C');
     expect(collapsed?.nextScope).toBe('full');
   });
+
+  it('preserves locked measures (notes, IDs, and chord labels including split bars) on regeneration', () => {
+    const song = createEmptySong();
+    song.measureCount = 4;
+    song.tracks.melody = [
+      // M1: C5
+      { id: 'm1', pitch: 72, startStep: 0, durationSteps: 16, velocity: 92 },
+      // M2: E4 G4 F4 A4
+      { id: 'm2a', pitch: 64, startStep: 16, durationSteps: 8, velocity: 92 },
+      { id: 'm2b', pitch: 65, startStep: 24, durationSteps: 8, velocity: 92 },
+    ];
+
+    const customM0Note = {
+      id: 'locked-lh-0',
+      pitch: 48,
+      startStep: 0,
+      durationSteps: 16,
+      velocity: 88,
+    };
+    const customM1Note = {
+      id: 'locked-lh-1',
+      pitch: 55,
+      startStep: 24,
+      durationSteps: 8,
+      velocity: 80,
+    };
+
+    const withLocked: typeof song = {
+      ...song,
+      tracks: {
+        melody: [
+          ...song.tracks.melody,
+          // Extend melody into M3 & M4
+          { id: 'm3', pitch: 67, startStep: 32, durationSteps: 16, velocity: 92 },
+          { id: 'm4', pitch: 72, startStep: 48, durationSteps: 16, velocity: 92 },
+        ],
+        leftHand: [customM0Note, customM1Note],
+      },
+      arrangementMeta: {
+        difficulty: 2,
+        style: 'standard',
+        chordsByMeasure: ['Am', 'C / G', '', ''],
+        isManuallyEdited: true,
+        lockedMeasures: [0, 1],
+      },
+    };
+
+    // Re-generate at a different difficulty (Lv.4) and variation (2)
+    const regen = generateLeftHandPart(withLocked, {
+      difficulty: 4,
+      variationIndex: 2,
+      lockedMeasures: [0, 1],
+    });
+
+    // Locked chords preserved verbatim (including split bar "C / G")
+    expect(regen.chordsByMeasure[0]).toBe('Am');
+    expect(regen.chordsByMeasure[1]).toBe('C / G');
+    // Unlocked M3 & M4 generated fresh chords
+    expect(regen.chordsByMeasure[2].length).toBeGreaterThan(0);
+    expect(regen.chordsByMeasure[3].length).toBeGreaterThan(0);
+
+    // Locked notes preserved verbatim (same IDs, pitches, durations, velocities)
+    const m0After = regen.notes.filter((n) => n.startStep < 16);
+    const m1After = regen.notes.filter((n) => n.startStep >= 16 && n.startStep < 32);
+    expect(m0After).toEqual([customM0Note]);
+    expect(m1After).toEqual([customM1Note]);
+
+    // Unlocked M3 & M4 received newly synthesized notes
+    const m3After = regen.notes.filter((n) => n.startStep >= 32 && n.startStep < 48);
+    const m4After = regen.notes.filter((n) => n.startStep >= 48 && n.startStep < 64);
+    expect(m3After.length).toBeGreaterThan(0);
+    expect(m4After.length).toBeGreaterThan(0);
+  });
 });
