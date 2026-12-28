@@ -12,6 +12,11 @@ import { MusicStandToolbar } from './components/MusicStandToolbar';
 import { OfflineGuideModal } from './components/OfflineGuideModal';
 import { PianoRollGrid, type PianoRollGridHandle } from './components/PianoRollGrid';
 import { PwaStatusToast } from './components/PwaStatusToast';
+import { RhythmGameToolbar } from './components/RhythmGameToolbar';
+import {
+  RhythmGameView,
+  type RhythmGameViewHandle,
+} from './components/RhythmGameView';
 import { SongLibraryDrawer } from './components/SongLibraryDrawer';
 import { TopToolbar } from './components/TopToolbar';
 import { usePwaStatus } from './hooks/usePwaStatus';
@@ -29,6 +34,11 @@ import {
   getTicksPerMeasure,
 } from './music/pitchUtils';
 import { createEmptySong } from './music/sampleSongs';
+import type {
+  FallSpeedPreset,
+  KeyboardRangeMode,
+  NoteLabelMode,
+} from './music/rhythmGame';
 import type { StandViewMode } from './music/scoreBuilder';
 import {
   commitSongChange,
@@ -103,8 +113,13 @@ export default function App() {
     useState<NoteDurationOption>(4);
   const [whiteKeysOnly, setWhiteKeysOnly] = useState<boolean>(false);
   const [showChords, setShowChords] = useState<boolean>(true);
-  const [isStandMode, setIsStandMode] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<'editor' | 'stand' | 'game'>('editor');
+  const isStandMode = viewMode === 'stand';
+  const isGameMode = viewMode === 'game';
   const [standViewMode, setStandViewMode] = useState<StandViewMode>('scroll');
+  const [gameFallSpeed, setGameFallSpeed] = useState<FallSpeedPreset>(1);
+  const [gameRangeMode, setGameRangeMode] = useState<KeyboardRangeMode>('auto');
+  const [gameLabelMode, setGameLabelMode] = useState<NoteLabelMode>('cde');
   const [wakeLockEnabled, setWakeLockEnabled] = useState<boolean>(true);
   const [editorZoom, setEditorZoom] = useState<number>(1.0);
   const [chordPicker, setChordPicker] = useState<ChordTapPayload | null>(null);
@@ -145,7 +160,7 @@ export default function App() {
     setOfflineGuideDismissed(hide);
   }, []);
 
-  const wakeLock = useWakeLock(isStandMode && wakeLockEnabled);
+  const wakeLock = useWakeLock((isStandMode || isGameMode) && wakeLockEnabled);
 
   const handleEditorZoomChange = useCallback((nextZoom: number) => {
     setEditorZoom(clampEditorZoom(nextZoom));
@@ -166,6 +181,7 @@ export default function App() {
 
   const gridRef = useRef<PianoRollGridHandle | null>(null);
   const scoreRef = useRef<GrandStaffViewHandle | null>(null);
+  const gameRef = useRef<RhythmGameViewHandle | null>(null);
 
   const audioEngineRef = useRef<AudioEngine | null>(null);
   if (!audioEngineRef.current) {
@@ -282,6 +298,7 @@ export default function App() {
       const pausedOrNull = step > 0 ? step : null;
       gridRef.current?.setPlayheadStep(pausedOrNull);
       scoreRef.current?.setPlayheadStep(pausedOrNull);
+      gameRef.current?.setPlayheadStep(step, false);
       return;
     }
 
@@ -290,6 +307,7 @@ export default function App() {
       const step = audioEngineRef.current?.getCurrentStep() ?? 0;
       gridRef.current?.setPlayheadStep(step, { autoFollow: true });
       scoreRef.current?.setPlayheadStep(step, { autoFollow: true });
+      gameRef.current?.setPlayheadStep(step, true);
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -297,7 +315,7 @@ export default function App() {
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, isStandMode]);
+  }, [isPlaying, viewMode]);
 
   const handleUndo = useCallback(() => {
     userEditedBeforeLoadRef.current = true;
@@ -336,15 +354,15 @@ export default function App() {
       } else if (e.ctrlKey && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
-      } else if (e.key === 'Escape' && isStandMode) {
+      } else if (e.key === 'Escape' && (isStandMode || isGameMode)) {
         e.preventDefault();
-        setIsStandMode(false);
+        setViewMode('editor');
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, isStandMode]);
+  }, [handleUndo, handleRedo, isStandMode, isGameMode]);
 
   const hasMelody = song.tracks.melody.length > 0;
   const hasLeftHand = song.tracks.leftHand.length > 0;
@@ -393,10 +411,12 @@ export default function App() {
     if (!engine) return;
     if (engine.getIsPlaying()) {
       engine.pause();
+    } else if (viewMode === 'game') {
+      void engine.play(undefined, { leadInSteps: 8 });
     } else {
       void engine.play();
     }
-  }, []);
+  }, [viewMode]);
 
   const handleRewind = useCallback(() => {
     const engine = audioEngineRef.current;
@@ -406,6 +426,8 @@ export default function App() {
     gridRef.current?.scrollToMeasure(0);
     scoreRef.current?.setPlayheadStep(null);
     scoreRef.current?.scrollToStart();
+    gameRef.current?.setPlayheadStep(0, false);
+    gameRef.current?.resetStats();
   }, []);
 
   const handleToggleLoop = useCallback(() => {
@@ -549,7 +571,8 @@ export default function App() {
     audioEngineRef.current?.seek(step);
     gridRef.current?.setPlayheadStep(step);
     scoreRef.current?.setPlayheadStep(step);
-  }, []);
+    gameRef.current?.setPlayheadStep(step, isPlaying);
+  }, [isPlaying]);
 
   const handleChangeMeasureCount = useCallback((nextCount: number) => {
     userEditedBeforeLoadRef.current = true;
@@ -841,6 +864,22 @@ export default function App() {
     downloadSongAsMidi(target);
   }, []);
 
+  const handleCycleGameFallSpeed = useCallback(() => {
+    setGameFallSpeed((prev) =>
+      prev === 0.75 ? 1 : prev === 1 ? 1.5 : prev === 1.5 ? 2 : 0.75
+    );
+  }, []);
+
+  const handleToggleGameRangeMode = useCallback(() => {
+    setGameRangeMode((prev) => (prev === 'auto' ? 'full' : 'auto'));
+  }, []);
+
+  const handleCycleGameLabelMode = useCallback(() => {
+    setGameLabelMode((prev) =>
+      prev === 'cde' ? 'solfege' : prev === 'solfege' ? 'off' : 'cde'
+    );
+  }, []);
+
   return (
     <div
       style={{
@@ -851,137 +890,187 @@ export default function App() {
       }}
       className="flex h-dvh flex-col overflow-hidden bg-[#faf8f5] text-stone-800 print:block print:h-auto print:overflow-visible print:bg-white print:!p-0"
     >
-      {isStandMode ? (
-        <MusicStandToolbar
-          onExit={() => setIsStandMode(false)}
-          isPlaying={isPlaying}
-          onTogglePlay={handleTogglePlay}
-          onRewind={handleRewind}
-          isLooping={isLooping}
-          onToggleLoop={handleToggleLoop}
-          tempo={song.tempo}
-          onTempoChange={handleTempoChange}
-          melodyEnabled={melodyEnabled}
-          onToggleMelody={handleToggleMelody}
-          leftHandEnabled={leftHandEnabled}
-          onToggleLeftHand={handleToggleLeftHand}
-          metronomeEnabled={metronomeEnabled}
-          onToggleMetronome={handleToggleMetronome}
-          hasChords={hasChords}
-          showChords={showChords}
-          onToggleShowChords={() => setShowChords((v) => !v)}
-          standViewMode={standViewMode}
-          onChangeStandViewMode={setStandViewMode}
-          wakeLockSupported={wakeLock.isSupported}
-          wakeLockEnabled={wakeLockEnabled}
-          wakeLockActive={wakeLock.isActive}
-          onToggleWakeLock={() => setWakeLockEnabled((v) => !v)}
-          onPrint={handlePrintScore}
-        />
-      ) : (
-        <TopToolbar
-          title={song.title}
-          onTitleChange={handleTitleChange}
-          savedCount={savedSongs.length}
-          isSavedInLibrary={isSavedInLibrary}
-          hasUnsavedChanges={hasUnsavedChanges}
-          saveFeedback={saveFeedback}
-          onOpenLibrary={() => setIsLibraryOpen(true)}
-          onQuickSave={handleQuickSave}
-          isPlaying={isPlaying}
-          onTogglePlay={handleTogglePlay}
-          onRewind={handleRewind}
-          isLooping={isLooping}
-          onToggleLoop={handleToggleLoop}
-          tempo={song.tempo}
-          onTempoChange={handleTempoChange}
-          melodyEnabled={melodyEnabled}
-          onToggleMelody={handleToggleMelody}
-          leftHandEnabled={leftHandEnabled}
-          onToggleLeftHand={handleToggleLeftHand}
-          metronomeEnabled={metronomeEnabled}
-          onToggleMetronome={handleToggleMetronome}
-          canUndo={history.past.length > 0}
-          canRedo={history.future.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          isSampledPianoReady={isSampledPianoReady}
-          showOfflineGuideButton={!isStandalone}
-          onOpenOfflineGuide={() => setIsOfflineGuideOpen(true)}
-        />
-      )}
-
-      <GrandStaffView
-        ref={scoreRef}
-        song={song}
-        isStandMode={isStandMode}
-        onEnterStandMode={() => {
-          setChordPicker(null);
-          setIsStandMode(true);
-        }}
-        standViewMode={standViewMode}
-        showChords={showChords}
-        onToggleShowChords={() =>
-          setShowChords((v) => {
-            if (v) setChordPicker(null);
-            return !v;
-          })
-        }
-        onChangeKeySignature={(k) => {
-          setChordPicker(null);
-          handleKeySignatureChange(k);
-        }}
-        zoom={editorZoom}
-        onZoomChange={handleEditorZoomChange}
-        onHorizontalScrollMeasure={(m) => gridRef.current?.scrollToMeasure(m)}
-        onChordTap={setChordPicker}
-      />
-
-      {!isStandMode && (
+      {isGameMode ? (
         <>
-          <LeftHandGeneratorBar
-            difficulty={leftHandDifficulty}
-            onChangeDifficulty={setLeftHandDifficulty}
-            hasMelody={hasMelody}
-            hasLeftHand={hasLeftHand}
-            isManuallyEdited={Boolean(song.arrangementMeta?.isManuallyEdited)}
-            variationIndex={variationIndex}
-            statusMessage={arrangeStatus}
-            onGenerate={handleGenerateLeftHand}
-            onNextVariation={handleNextVariation}
-            onJumpToLeftHandEdit={() => setActivePart('leftHand')}
-            onClearLeftHand={handleClearLeftHand}
+          <RhythmGameToolbar
+            onExit={() => setViewMode('editor')}
+            isPlaying={isPlaying}
+            onTogglePlay={handleTogglePlay}
+            onRewind={handleRewind}
+            isLooping={isLooping}
+            onToggleLoop={handleToggleLoop}
+            tempo={song.tempo}
+            onTempoChange={handleTempoChange}
+            melodyEnabled={melodyEnabled}
+            onToggleMelody={handleToggleMelody}
+            leftHandEnabled={leftHandEnabled}
+            onToggleLeftHand={handleToggleLeftHand}
+            metronomeEnabled={metronomeEnabled}
+            onToggleMetronome={handleToggleMetronome}
+            fallSpeed={gameFallSpeed}
+            onCycleFallSpeed={handleCycleGameFallSpeed}
+            rangeMode={gameRangeMode}
+            onToggleRangeMode={handleToggleGameRangeMode}
+            labelMode={gameLabelMode}
+            onCycleLabelMode={handleCycleGameLabelMode}
+            wakeLockSupported={wakeLock.isSupported}
+            wakeLockEnabled={wakeLockEnabled}
+            wakeLockActive={wakeLock.isActive}
+            onToggleWakeLock={() => setWakeLockEnabled((v) => !v)}
           />
-
-          <EditorControlBar
-            activePart={activePart}
-            onChangeActivePart={setActivePart}
-            selectedDuration={selectedDuration}
-            onChangeDuration={setSelectedDuration}
-            whiteKeysOnly={whiteKeysOnly}
-            onToggleWhiteKeysOnly={() => setWhiteKeysOnly((v) => !v)}
-            measureCount={song.measureCount}
-            onChangeMeasureCount={handleChangeMeasureCount}
-          />
-
-          <PianoRollGrid
-            ref={gridRef}
+          <RhythmGameView
+            ref={gameRef}
             song={song}
-            activePart={activePart}
-            selectedDuration={selectedDuration}
-            whiteKeysOnly={whiteKeysOnly}
-            showSolfege={true}
-            zoom={editorZoom}
-            minZoom={MIN_EDITOR_ZOOM}
-            maxZoom={MAX_EDITOR_ZOOM}
-            onZoomChange={handleEditorZoomChange}
-            onAddNote={handleAddNote}
-            onUpdateNote={handleUpdateNote}
-            onDeleteNote={handleDeleteNote}
-            onPreviewPitch={handlePreviewPitch}
+            isPlaying={isPlaying}
+            melodyEnabled={melodyEnabled}
+            leftHandEnabled={leftHandEnabled}
+            fallSpeed={gameFallSpeed}
+            rangeMode={gameRangeMode}
+            labelMode={gameLabelMode}
+            onPlayKey={handlePreviewPitch}
             onSeekStep={handleSeekStep}
-            onHorizontalScrollMeasure={(m) => scoreRef.current?.scrollToMeasure(m)}
+            onTogglePlay={handleTogglePlay}
           />
+        </>
+      ) : (
+        <>
+          {isStandMode ? (
+            <MusicStandToolbar
+              onExit={() => setViewMode('editor')}
+              isPlaying={isPlaying}
+              onTogglePlay={handleTogglePlay}
+              onRewind={handleRewind}
+              isLooping={isLooping}
+              onToggleLoop={handleToggleLoop}
+              tempo={song.tempo}
+              onTempoChange={handleTempoChange}
+              melodyEnabled={melodyEnabled}
+              onToggleMelody={handleToggleMelody}
+              leftHandEnabled={leftHandEnabled}
+              onToggleLeftHand={handleToggleLeftHand}
+              metronomeEnabled={metronomeEnabled}
+              onToggleMetronome={handleToggleMetronome}
+              hasChords={hasChords}
+              showChords={showChords}
+              onToggleShowChords={() => setShowChords((v) => !v)}
+              standViewMode={standViewMode}
+              onChangeStandViewMode={setStandViewMode}
+              wakeLockSupported={wakeLock.isSupported}
+              wakeLockEnabled={wakeLockEnabled}
+              wakeLockActive={wakeLock.isActive}
+              onToggleWakeLock={() => setWakeLockEnabled((v) => !v)}
+              onPrint={handlePrintScore}
+            />
+          ) : (
+            <TopToolbar
+              title={song.title}
+              onTitleChange={handleTitleChange}
+              savedCount={savedSongs.length}
+              isSavedInLibrary={isSavedInLibrary}
+              hasUnsavedChanges={hasUnsavedChanges}
+              saveFeedback={saveFeedback}
+              onOpenLibrary={() => setIsLibraryOpen(true)}
+              onQuickSave={handleQuickSave}
+              isPlaying={isPlaying}
+              onTogglePlay={handleTogglePlay}
+              onRewind={handleRewind}
+              isLooping={isLooping}
+              onToggleLoop={handleToggleLoop}
+              tempo={song.tempo}
+              onTempoChange={handleTempoChange}
+              melodyEnabled={melodyEnabled}
+              onToggleMelody={handleToggleMelody}
+              leftHandEnabled={leftHandEnabled}
+              onToggleLeftHand={handleToggleLeftHand}
+              metronomeEnabled={metronomeEnabled}
+              onToggleMetronome={handleToggleMetronome}
+              canUndo={history.past.length > 0}
+              canRedo={history.future.length > 0}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              isSampledPianoReady={isSampledPianoReady}
+              showOfflineGuideButton={!isStandalone}
+              onOpenOfflineGuide={() => setIsOfflineGuideOpen(true)}
+            />
+          )}
+
+          <GrandStaffView
+            ref={scoreRef}
+            song={song}
+            isStandMode={isStandMode}
+            onEnterStandMode={() => {
+              setChordPicker(null);
+              setViewMode('stand');
+            }}
+            onEnterGameMode={() => {
+              setChordPicker(null);
+              setViewMode('game');
+            }}
+            standViewMode={standViewMode}
+            showChords={showChords}
+            onToggleShowChords={() =>
+              setShowChords((v) => {
+                if (v) setChordPicker(null);
+                return !v;
+              })
+            }
+            onChangeKeySignature={(k) => {
+              setChordPicker(null);
+              handleKeySignatureChange(k);
+            }}
+            zoom={editorZoom}
+            onZoomChange={handleEditorZoomChange}
+            onHorizontalScrollMeasure={(m) => gridRef.current?.scrollToMeasure(m)}
+            onChordTap={setChordPicker}
+          />
+
+          {!isStandMode && (
+            <>
+              <LeftHandGeneratorBar
+                difficulty={leftHandDifficulty}
+                onChangeDifficulty={setLeftHandDifficulty}
+                hasMelody={hasMelody}
+                hasLeftHand={hasLeftHand}
+                isManuallyEdited={Boolean(song.arrangementMeta?.isManuallyEdited)}
+                variationIndex={variationIndex}
+                statusMessage={arrangeStatus}
+                onGenerate={handleGenerateLeftHand}
+                onNextVariation={handleNextVariation}
+                onJumpToLeftHandEdit={() => setActivePart('leftHand')}
+                onClearLeftHand={handleClearLeftHand}
+              />
+
+              <EditorControlBar
+                activePart={activePart}
+                onChangeActivePart={setActivePart}
+                selectedDuration={selectedDuration}
+                onChangeDuration={setSelectedDuration}
+                whiteKeysOnly={whiteKeysOnly}
+                onToggleWhiteKeysOnly={() => setWhiteKeysOnly((v) => !v)}
+                measureCount={song.measureCount}
+                onChangeMeasureCount={handleChangeMeasureCount}
+              />
+
+              <PianoRollGrid
+                ref={gridRef}
+                song={song}
+                activePart={activePart}
+                selectedDuration={selectedDuration}
+                whiteKeysOnly={whiteKeysOnly}
+                showSolfege={true}
+                zoom={editorZoom}
+                minZoom={MIN_EDITOR_ZOOM}
+                maxZoom={MAX_EDITOR_ZOOM}
+                onZoomChange={handleEditorZoomChange}
+                onAddNote={handleAddNote}
+                onUpdateNote={handleUpdateNote}
+                onDeleteNote={handleDeleteNote}
+                onPreviewPitch={handlePreviewPitch}
+                onSeekStep={handleSeekStep}
+                onHorizontalScrollMeasure={(m) => scoreRef.current?.scrollToMeasure(m)}
+              />
+            </>
+          )}
         </>
       )}
 
@@ -999,7 +1088,7 @@ export default function App() {
         onExportMidi={handleExportMidi}
       />
 
-      {chordPicker && !isStandMode && (
+      {chordPicker && !isStandMode && !isGameMode && (
         <ChordPickerPopover
           measureIndex={chordPicker.measureIndex}
           scope={chordPicker.scope}

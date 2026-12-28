@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Gamepad2 } from 'lucide-react';
 import {
   Accidental,
   BarlineType,
@@ -69,6 +69,7 @@ interface GrandStaffViewProps {
   song: Song;
   isStandMode: boolean;
   onEnterStandMode: () => void;
+  onEnterGameMode?: () => void;
   standViewMode: StandViewMode;
   showChords: boolean;
   onToggleShowChords: () => void;
@@ -669,6 +670,7 @@ export const GrandStaffView = React.forwardRef<
     song,
     isStandMode,
     onEnterStandMode,
+    onEnterGameMode,
     standViewMode,
     showChords,
     onToggleShowChords,
@@ -1784,6 +1786,17 @@ export const GrandStaffView = React.forwardRef<
             <BookOpen className="h-3.5 w-3.5" />
             <span>譜面台モード</span>
           </button>
+
+          {onEnterGameMode && (
+            <button
+              type="button"
+              onClick={onEnterGameMode}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2 text-[11px] font-bold whitespace-nowrap text-indigo-800 shadow-2xs transition hover:bg-indigo-100 active:scale-95"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              <span>音ゲーモード</span>
+            </button>
+          )}
         </div>
       </div>
 

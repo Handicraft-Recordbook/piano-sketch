@@ -305,7 +305,10 @@ export class AudioEngine {
     gainNode.gain.linearRampToValueAtTime(target, now + 0.015);
   }
 
-  public async play(fromStep?: number): Promise<void> {
+  public async play(
+    fromStep?: number,
+    options?: { leadInSteps?: number }
+  ): Promise<void> {
     await this.unlock();
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -321,14 +324,19 @@ export class AudioEngine {
           ? 0
           : this.pausedStep;
 
+    const leadIn =
+      startStep === 0 && (options?.leadInSteps ?? 0) > 0
+        ? Math.round(options!.leadInSteps!)
+        : 0;
+
     this.stopInternal(false);
 
     this.isPlaying = true;
     this.pausedStep = startStep;
     this.activePlaybackEndTicks = this.getActiveEndTicks(startStep);
     this.playAnchorAudioTime = ctx.currentTime + 0.03;
-    this.playAnchorStep = startStep;
-    this.nextScheduleStep = Math.ceil(startStep);
+    this.playAnchorStep = startStep - leadIn;
+    this.nextScheduleStep = Math.ceil(startStep - leadIn);
 
     this.callbacks.onPlayStateChange?.(true);
     this.schedulerTick();
@@ -339,7 +347,7 @@ export class AudioEngine {
 
   public pause(): void {
     if (!this.isPlaying) return;
-    this.pausedStep = this.getCurrentStep();
+    this.pausedStep = Math.max(0, this.getCurrentStep());
     this.stopInternal(true);
   }
 
@@ -367,6 +375,9 @@ export class AudioEngine {
       return this.playAnchorStep;
     }
     const step = this.playAnchorStep + elapsed / secondsPerStep;
+    if (step < 0) {
+      return step;
+    }
     const endTicks = this.activePlaybackEndTicks || getPlaybackEndTicks(this.song);
     if (this.isLooping && endTicks > 0) {
       return ((step % endTicks) + endTicks) % endTicks;
@@ -505,24 +516,27 @@ export class AudioEngine {
     secondsPerStep: number,
     ticksPerMeasure: number
   ): void {
-    const melodyNotes = this.song.tracks.melody;
-    for (let i = 0; i < melodyNotes.length; i++) {
-      const n = melodyNotes[i];
-      if (n.startStep === step) {
-        this.triggerNote(n, 'melody', eventTime, n.durationSteps * secondsPerStep);
+    if (step >= 0) {
+      const melodyNotes = this.song.tracks.melody;
+      for (let i = 0; i < melodyNotes.length; i++) {
+        const n = melodyNotes[i];
+        if (n.startStep === step) {
+          this.triggerNote(n, 'melody', eventTime, n.durationSteps * secondsPerStep);
+        }
+      }
+
+      const leftNotes = this.song.tracks.leftHand;
+      for (let i = 0; i < leftNotes.length; i++) {
+        const n = leftNotes[i];
+        if (n.startStep === step) {
+          this.triggerNote(n, 'leftHand', eventTime, n.durationSteps * secondsPerStep);
+        }
       }
     }
 
-    const leftNotes = this.song.tracks.leftHand;
-    for (let i = 0; i < leftNotes.length; i++) {
-      const n = leftNotes[i];
-      if (n.startStep === step) {
-        this.triggerNote(n, 'leftHand', eventTime, n.durationSteps * secondsPerStep);
-      }
-    }
-
-    if (step % TICKS_PER_BEAT === 0) {
-      const isDownbeat = step % ticksPerMeasure === 0;
+    if (((step % TICKS_PER_BEAT) + TICKS_PER_BEAT) % TICKS_PER_BEAT === 0) {
+      const isDownbeat =
+        ((step % ticksPerMeasure) + ticksPerMeasure) % ticksPerMeasure === 0;
       this.playMetronomeClick(eventTime, isDownbeat);
     }
   }
