@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Flow } from 'vexflow';
 import {
   KEY_SIGNATURE_OPTIONS,
+  MELODY_RANGE,
   getDefaultAccidentalForKey,
   getPlaybackEndTicks,
   getTicksPerMeasure,
@@ -66,6 +67,19 @@ describe('pitchUtils', () => {
   it('computes A4 = 440Hz', () => {
     expect(midiToFrequency(69)).toBeCloseTo(440, 5);
     expect(midiToFrequency(60)).toBeCloseTo(261.6256, 3);
+  });
+
+  it('extends melody range up to C7 (MIDI 96)', () => {
+    expect(MELODY_RANGE.max).toBe(96);
+    expect(midiToVexKey(96)).toEqual({
+      key: 'c/7',
+      diatonic: 'c',
+      octave: 7,
+      accidental: undefined,
+    });
+    expect(midiToNoteName(96)).toBe('C7');
+    expect(midiToSolfegeJa(96)).toBe('ド');
+    expect(midiToFrequency(96)).toBeCloseTo(2093.0045, 3);
   });
 
   it('provides key signature accidental helpers and flat-key spelling', () => {

@@ -212,6 +212,7 @@ interface RenderSystemParams {
   lineIndex?: number;
   collectPlayheadMeta?: StandMeasurePlayheadMeta[];
   appendPlayheadLine?: boolean;
+  chordYOverride?: number;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -288,6 +289,7 @@ function renderSystemIntoContainer({
   lineIndex = 0,
   collectPlayheadMeta,
   appendPlayheadLine = false,
+  chordYOverride,
 }: RenderSystemParams): SVGSVGElement | null {
   const renderer = new Renderer(container, Renderer.Backends.SVG);
   renderer.resize(svgWidth, svgHeight);
@@ -440,7 +442,7 @@ function renderSystemIntoContainer({
         .map((part) => part.trim())
         .filter(Boolean);
       const firstChordX = Math.max(trebleStave.getNoteStartX() + 2, cursorX + 26);
-      const chordY = trebleY + 13;
+      const chordY = chordYOverride ?? trebleY + 13;
       const secondChordX =
         firstChordX + Math.max(48, (trebleStave.getNoteEndX() - firstChordX) * 0.5);
 
@@ -624,6 +626,8 @@ function buildChunkSignature(
   isFirstChunk: boolean,
   isLastChunk: boolean,
   interactiveChords: boolean,
+  topMargin: number,
+  chordYOverride: number | undefined,
   noteById: Map<string, NoteEvent>
 ): string {
   const accidentalsUsed: Array<[string, string | undefined]> = [];
@@ -648,6 +652,8 @@ function buildChunkSignature(
     fc: isFirstChunk,
     lc: isLastChunk,
     ic: interactiveChords,
+    tm: topMargin,
+    cy: chordYOverride ?? null,
     w: widths,
     chords: showChords ? chunkChords : [],
     acc: accidentalsUsed,
@@ -719,6 +725,26 @@ export const GrandStaffView = React.forwardRef<
 
   const scoreMeasures = useMemo(() => buildGrandStaffScore(song), [song]);
 
+  const hasChordsInSong = Boolean(
+    song.arrangementMeta?.chordsByMeasure?.some((c) => c.trim().length > 0)
+  );
+  const hasHighOctaveNotes = useMemo(() => {
+    for (const n of song.tracks.melody) {
+      if (n.pitch > 84) return true;
+    }
+    for (const n of song.tracks.leftHand) {
+      if (n.pitch > 84) return true;
+    }
+    return false;
+  }, [song.tracks.melody, song.tracks.leftHand]);
+  const extraTopHeadroom = hasHighOctaveNotes
+    ? showChords && hasChordsInSong
+      ? 42
+      : 26
+    : 0;
+  const chordYOverride =
+    hasHighOctaveNotes && showChords && hasChordsInSong ? 18 : undefined;
+
   const standLines = useMemo(() => {
     const keyOpt = getKeySignatureOption(song.keySignature);
     const keyAccidentalCount = Object.keys(keyOpt.accidentals).length;
@@ -736,7 +762,8 @@ export const GrandStaffView = React.forwardRef<
     const rightMargin = 10;
     const renderUsableWidth = Math.max(820, paperWidth - leftMargin - rightMargin);
     const logicalSvgWidth = leftMargin + renderUsableWidth + rightMargin;
-    const renderedSystemHeightPx = 206 * (Math.max(360, paperWidth) / logicalSvgWidth);
+    const renderedSystemHeightPx =
+      (206 + extraTopHeadroom) * (Math.max(360, paperWidth) / logicalSvgWidth);
     const availableSystemsHeight = Math.max(120, viewportHeight - 144);
     const systemsPerPage = computeSystemsPerPage(
       availableSystemsHeight,
@@ -744,7 +771,7 @@ export const GrandStaffView = React.forwardRef<
       8
     );
     return computeStandPages(standLines, systemsPerPage);
-  }, [standLines, paperWidth, viewportHeight]);
+  }, [standLines, paperWidth, viewportHeight, extraTopHeadroom]);
 
   const standPagesRef = useRef(standPages);
   standPagesRef.current = standPages;
@@ -1220,7 +1247,7 @@ export const GrandStaffView = React.forwardRef<
       return;
     }
 
-    const topMargin = 12;
+    const topMargin = 12 + extraTopHeadroom;
     const staveGap = 74;
     const keyOpt = getKeySignatureOption(song.keySignature);
     const keyAccidentalCount = Object.keys(keyOpt.accidentals).length;
@@ -1257,7 +1284,7 @@ export const GrandStaffView = React.forwardRef<
         }
       }
 
-      const compactHeight = 214;
+      const compactHeight = 214 + extraTopHeadroom;
       const scale = effectiveScaleRef.current;
       const nextRenderedNotes: RenderedNoteRef[] = [];
       const nextMeasuresMeta: StandMeasurePlayheadMeta[] = [];
@@ -1288,6 +1315,8 @@ export const GrandStaffView = React.forwardRef<
           isFirstChunk,
           isLastChunk,
           interactiveChords,
+          topMargin,
+          chordYOverride,
           noteById
         );
 
@@ -1334,6 +1363,7 @@ export const GrandStaffView = React.forwardRef<
           lineIndex: chunkIdx,
           collectPlayheadMeta: chunkPlayheadMeta,
           appendPlayheadLine: true,
+          chordYOverride,
         });
 
         if (svg) {
@@ -1394,7 +1424,7 @@ export const GrandStaffView = React.forwardRef<
       keyAccidentalCount,
       STAND_FIXED_MEASURES_PER_LINE
     );
-    const systemSvgHeight = 206;
+    const systemSvgHeight = 206 + extraTopHeadroom;
     const collectedMeta: StandMeasurePlayheadMeta[] = [];
 
     lines.forEach((line, lineIdx) => {
@@ -1425,6 +1455,7 @@ export const GrandStaffView = React.forwardRef<
         lineIndex: lineIdx,
         collectPlayheadMeta: collectedMeta,
         appendPlayheadLine: true,
+        chordYOverride,
       });
 
       if (svg) {
@@ -1447,6 +1478,8 @@ export const GrandStaffView = React.forwardRef<
     showChords,
     isStandMode,
     paperWidth,
+    extraTopHeadroom,
+    chordYOverride,
     onChordTap,
   ]);
 
@@ -1757,7 +1790,11 @@ export const GrandStaffView = React.forwardRef<
       {/* Compact Chunked VexFlow SVG Host */}
       <div
         ref={scrollContainerRef}
-        style={{ height: Math.round(COMPACT_SCORE_HEIGHT * effectiveScale) }}
+        style={{
+          height: Math.round(
+            (COMPACT_SCORE_HEIGHT + extraTopHeadroom) * effectiveScale
+          ),
+        }}
         className="piano-scroll overflow-x-auto overflow-y-hidden bg-white px-1"
       >
         <div

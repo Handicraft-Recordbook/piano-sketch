@@ -13,6 +13,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { StandViewMode } from '../music/scoreBuilder';
+import { MetronomeIcon } from './MetronomeIcon';
 
 interface MusicStandToolbarProps {
   onExit: () => void;
@@ -207,19 +208,14 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               onClick={onToggleMetronome}
               aria-pressed={metronomeEnabled}
               aria-label="メトロノーム"
-              className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+              title={metronomeEnabled ? 'メトロノーム ON' : 'メトロノーム OFF'}
+              className={`inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-lg border transition active:scale-[0.98] ${
                 metronomeEnabled
                   ? 'border-amber-400 bg-amber-500 text-white shadow-xs'
                   : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
               }`}
             >
-              {metronomeEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden xl:inline">メトロノーム</span>
-              <span className="xl:hidden">メトロ</span>
+              <MetronomeIcon active={metronomeEnabled} className="h-4 w-4" />
             </button>
           </div>
 

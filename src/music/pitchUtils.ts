@@ -11,7 +11,7 @@ export const TICKS_PER_BEAT = 4;
 /** UI grid column resolution: 8th-note = 2 internal ticks. */
 export const UI_STEP_TICKS = 2;
 
-export const MELODY_RANGE = { min: 55, max: 84 } as const; // G3 .. C6
+export const MELODY_RANGE = { min: 55, max: 96 } as const; // G3 .. C7
 export const LEFT_HAND_RANGE = { min: 36, max: 62 } as const; // C2 .. D4
 
 export const MIN_MEASURE_COUNT = 4;

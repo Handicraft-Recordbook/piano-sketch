@@ -57,7 +57,7 @@ const KEYBOARD_WIDTH = 68;
 const RULER_HEIGHT = 28;
 
 const FULL_MIN_PITCH = LEFT_HAND_RANGE.min; // 36 (C2)
-const FULL_MAX_PITCH = MELODY_RANGE.max; // 84 (C6)
+const FULL_MAX_PITCH = MELODY_RANGE.max; // 96 (C7)
 
 interface DragState {
   mode: 'move' | 'resize';

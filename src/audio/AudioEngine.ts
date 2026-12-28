@@ -161,8 +161,8 @@ export class AudioEngine {
         volume: 95,
         decayTime: 0.45,
         notesToLoad: {
-          // One velocity layer sampled every major third across C2..C6 for fast iPad startup
-          notes: [36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84],
+          // One velocity layer sampled every major third across C2..C7 for fast iPad startup
+          notes: [36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 89, 92, 96],
           velocityRange: [65, 105],
         },
       });

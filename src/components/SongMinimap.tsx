@@ -1,5 +1,5 @@
 import React, { useImperativeHandle, useMemo, useRef } from 'react';
-import { getTotalTicks } from '../music/pitchUtils';
+import { LEFT_HAND_RANGE, MELODY_RANGE, getTotalTicks } from '../music/pitchUtils';
 import type { Song } from '../types/music';
 
 export interface SongMinimapHandle {
@@ -14,8 +14,11 @@ interface SongMinimapProps {
 }
 
 function pitchToMinimapY(pitch: number): number {
-  const clamped = Math.max(36, Math.min(84, pitch));
-  return Math.round(((84 - clamped) / 48) * 18) + 2;
+  const minPitch = LEFT_HAND_RANGE.min;
+  const maxPitch = MELODY_RANGE.max;
+  const span = Math.max(1, maxPitch - minPitch);
+  const clamped = Math.max(minPitch, Math.min(maxPitch, pitch));
+  return Math.round(((maxPitch - clamped) / span) * 18) + 2;
 }
 
 export const SongMinimap = React.forwardRef<SongMinimapHandle, SongMinimapProps>(
