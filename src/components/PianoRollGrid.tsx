@@ -161,6 +161,9 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
 
     const colWidth = Math.max(13, Math.round(BASE_COL_WIDTH * zoom));
     const pxPerTick = colWidth / UI_STEP_TICKS;
+    const isSixteenthMode = selectedDuration === 1;
+    const snapTicks = isSixteenthMode ? 1 : UI_STEP_TICKS;
+    const snapWidthPx = snapTicks * pxPerTick;
     const baseRowHeight = whiteKeysOnly ? 26 : 21;
     const rowHeight = Math.max(14, Math.round(baseRowHeight * zoom));
     const gridWidth = totalCols * colWidth;
@@ -580,14 +583,18 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
         return;
       }
 
-      const colIndex = Math.max(0, Math.min(totalCols - 1, Math.floor(localX / colWidth)));
+      const maxSnapIndex = Math.max(0, Math.floor(totalTicks / snapTicks) - 1);
+      const snapIndex = Math.max(
+        0,
+        Math.min(maxSnapIndex, Math.floor(localX / snapWidthPx))
+      );
       const rowIndex = Math.max(
         0,
         Math.min(visiblePitches.length - 1, Math.floor(localY / rowHeight))
       );
 
       const pitch = visiblePitches[rowIndex];
-      const startStep = colIndex * UI_STEP_TICKS;
+      const startStep = snapIndex * snapTicks;
       const maxAvailable = totalTicks - startStep;
       if (maxAvailable <= 0) return;
 
@@ -653,18 +660,26 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
       const dx = e.clientX - ds.startClientX;
       const dy = e.clientY - ds.startClientY;
 
+      const editSnapTicks =
+        isSixteenthMode ||
+        ds.origStartStep % 2 === 1 ||
+        ds.origDurationSteps % 2 === 1
+          ? 1
+          : UI_STEP_TICKS;
+      const editSnapWidthPx = editSnapTicks * pxPerTick;
+
       if (ds.mode === 'move') {
         if (!ds.hasDragged && Math.hypot(dx, dy) < 8) {
           return;
         }
-        const deltaCols = Math.round(dx / colWidth);
+        const deltaSteps = Math.round(dx / editSnapWidthPx) * editSnapTicks;
         const deltaRows = Math.round(dy / rowHeight);
 
         const nextStartStep = Math.max(
           0,
           Math.min(
             totalTicks - ds.origDurationSteps,
-            ds.origStartStep + deltaCols * UI_STEP_TICKS
+            ds.origStartStep + deltaSteps
           )
         );
 
@@ -683,11 +698,11 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
           previewStartStep: nextStartStep,
         });
       } else {
-        const deltaCols = Math.round(dx / colWidth);
+        const deltaSteps = Math.round(dx / editSnapWidthPx) * editSnapTicks;
         const maxDur = totalTicks - ds.origStartStep;
         const nextDuration = Math.max(
-          UI_STEP_TICKS,
-          Math.min(maxDur, ds.origDurationSteps + deltaCols * UI_STEP_TICKS)
+          editSnapTicks,
+          Math.min(maxDur, ds.origDurationSteps + deltaSteps)
         );
         setDragState({
           ...ds,
@@ -934,6 +949,11 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
                     `repeating-linear-gradient(to right, rgba(168,162,158,0.85) 0, rgba(168,162,158,0.85) 2px, transparent 2px, transparent ${colsPerMeasure * colWidth}px)`,
                     `repeating-linear-gradient(to right, rgba(214,211,209,0.85) 0, rgba(214,211,209,0.85) 1px, transparent 1px, transparent ${colsPerBeat * colWidth}px)`,
                     `repeating-linear-gradient(to right, rgba(231,229,228,0.75) 0, rgba(231,229,228,0.75) 1px, transparent 1px, transparent ${colWidth}px)`,
+                    ...(isSixteenthMode
+                      ? [
+                          `repeating-linear-gradient(to right, rgba(59,130,246,0.18) 0, rgba(59,130,246,0.18) 1px, transparent 1px, transparent ${pxPerTick}px)`,
+                        ]
+                      : []),
                   ].join(', '),
                 }}
               />
@@ -975,8 +995,9 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
                 const rowIdx = pitchToRowIndex.get(displayPitch);
                 if (rowIdx === undefined) return null;
 
-                const widthPx = Math.max(11, displayDuration * pxPerTick - 2);
+                const widthPx = Math.max(10, displayDuration * pxPerTick - 2);
                 const showLabelInside = widthPx >= 24;
+                const showResizeHandle = widthPx >= 18;
 
                 return (
                   <div
@@ -992,7 +1013,11 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
                       height: pillHeight,
                       touchAction: 'none',
                     }}
-                    className={`absolute z-10 flex cursor-grab items-center justify-between rounded-md border pr-0.5 pl-1.5 select-none active:cursor-grabbing ${activeAccentClasses} ${
+                    className={`absolute z-10 flex cursor-grab items-center rounded-md border select-none active:cursor-grabbing ${
+                      showLabelInside
+                        ? 'justify-between pr-0.5 pl-1.5'
+                        : 'justify-center px-0.5'
+                    } ${activeAccentClasses} ${
                       isDraggingThis ? 'z-20 ring-2 ring-amber-300 brightness-110' : ''
                     }`}
                   >
@@ -1006,18 +1031,20 @@ export const PianoRollGrid = React.forwardRef<PianoRollGridHandle, PianoRollGrid
                       <span />
                     )}
 
-                    {/* Right-edge resize handle */}
-                    <div
-                      onPointerDown={(e) => handleNoteResizePointerDown(e, note)}
-                      onPointerMove={handleNotePointerMove}
-                      onPointerUp={handleNotePointerUp}
-                      onPointerCancel={handleNotePointerCancel}
-                      style={{ touchAction: 'none' }}
-                      aria-label="音の長さを変更"
-                      className="flex h-full w-3.5 shrink-0 cursor-ew-resize items-center justify-end pr-0.5"
-                    >
-                      <span className="h-2.5 w-0.5 rounded-full bg-white/70" />
-                    </div>
+                    {/* Right-edge resize handle (hidden on very narrow 16th-note pills so taps delete cleanly) */}
+                    {showResizeHandle && (
+                      <div
+                        onPointerDown={(e) => handleNoteResizePointerDown(e, note)}
+                        onPointerMove={handleNotePointerMove}
+                        onPointerUp={handleNotePointerUp}
+                        onPointerCancel={handleNotePointerCancel}
+                        style={{ touchAction: 'none' }}
+                        aria-label="音の長さを変更"
+                        className="flex h-full w-3.5 shrink-0 cursor-ew-resize items-center justify-end pr-0.5"
+                      >
+                        <span className="h-2.5 w-0.5 rounded-full bg-white/70" />
+                      </div>
+                    )}
                   </div>
                 );
               })}

@@ -155,6 +155,10 @@ export function splitSegmentIntoNotationChunks(
     if (!matched) {
       matched = { ticks: 1, vexDuration: '16', dots: 0 };
     }
+    // Keep odd 16th-tick rests aligned to 8th-note subdivisions (e.g., [1..2] then [2..4] instead of [1..3] then [3..4])
+    if (isRest && cursor % 2 === 1 && matched.ticks > 1) {
+      matched = { ticks: 1, vexDuration: '16', dots: 0 };
+    }
     // Avoid placing a half rest across beats 2-3 (tick 4..12) or starting at beat 2 in 4/4
     if (isRest && ticksPerMeasure === 16 && matched.ticks === 8 && cursor % 8 !== 0) {
       matched = { ticks: 4, vexDuration: 'q', dots: 0 };

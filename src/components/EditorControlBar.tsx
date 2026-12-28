@@ -19,6 +19,7 @@ const DURATION_OPTIONS: ReadonlyArray<{
   value: NoteDurationOption;
   label: string;
 }> = [
+  { value: 1, label: '16分' },
   { value: 2, label: '8分' },
   { value: 4, label: '4分' },
   { value: 8, label: '2分' },
@@ -103,6 +104,36 @@ const NoteDurationIcon: React.FC<{ duration: NoteDurationOption }> = ({
           stroke="currentColor"
           strokeWidth="1.55"
           strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (duration === 1) {
+    // 16th note (two distinct curved flags)
+    return (
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0"
+      >
+        <ellipse
+          cx="5.3"
+          cy="12"
+          rx="3"
+          ry="2.1"
+          transform="rotate(-20 5.3 12)"
+          fill="currentColor"
+        />
+        <path
+          d="M8.1 11.3V2.2C10.8 3.2 12.6 4.7 12.3 7.2M8.1 5.6C10.8 6.6 12.6 8.1 12.3 10.6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
       </svg>
     );

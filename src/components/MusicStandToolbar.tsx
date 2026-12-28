@@ -69,14 +69,14 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
 }) => {
   return (
     <header className="shrink-0 border-b border-stone-200 bg-white/95 px-1 py-1 shadow-xs backdrop-blur-xs print:hidden lg:px-3">
-      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-1 overflow-x-auto lg:gap-3">
+      <div className="piano-scroll flex flex-nowrap items-center justify-between gap-2 overflow-x-auto lg:gap-4">
         {/* Left: Back to Editor */}
         <div className="flex shrink-0 items-center">
           <button
             type="button"
             onClick={onExit}
             aria-label="編集画面に戻る"
-            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-300 bg-white px-1.5 text-[11px] font-bold whitespace-nowrap text-stone-700 shadow-2xs transition hover:bg-stone-100 active:scale-[0.98] lg:gap-1 lg:px-2"
+            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-300 bg-white px-1 text-[11px] font-bold whitespace-nowrap text-stone-700 shadow-2xs transition hover:bg-stone-100 active:scale-[0.98] lg:gap-1 lg:px-2"
           >
             <ArrowLeft className="h-3.5 w-3.5 text-stone-600" />
             <span className="xl:hidden">戻る</span>
@@ -85,7 +85,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
         </div>
 
         {/* Center: Practice Transport + Tempo */}
-        <div className="flex shrink-0 items-center gap-1 lg:gap-2">
+        <div className="flex shrink-0 items-center gap-2 lg:gap-4">
           <div className="flex items-center gap-0.5 rounded-lg border border-stone-200 bg-stone-50 p-0.5">
             <button
               type="button"
@@ -146,7 +146,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
             >
               −
             </button>
-            <div className="flex min-w-[28px] flex-col items-center leading-none lg:min-w-[36px]">
+            <div className="flex min-w-[24px] flex-col items-center leading-none lg:min-w-[36px]">
               <span className="text-[8px] font-medium text-stone-500">BPM</span>
               <span className="text-[11px] font-bold tabular-nums text-stone-800">
                 {tempo}
@@ -164,62 +164,64 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
         </div>
 
         {/* Right: Practice Mute Toggles, Chords, Scroll/Page-Turn Toggle, Wake Lock, Print/PDF */}
-        <div className="flex shrink-0 items-center gap-1 lg:gap-2">
-          <button
-            type="button"
-            onClick={onToggleMelody}
-            aria-pressed={melodyEnabled}
-            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
-              melodyEnabled
-                ? 'border-blue-500 bg-blue-600 text-white shadow-xs'
-                : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
-            }`}
-          >
-            {melodyEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5" />
-            )}
-            <span>右手</span>
-          </button>
+        <div className="flex shrink-0 items-center gap-2 lg:gap-4 xl:gap-5">
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onToggleMelody}
+              aria-pressed={melodyEnabled}
+              className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+                melodyEnabled
+                  ? 'border-blue-500 bg-blue-600 text-white shadow-xs'
+                  : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
+              }`}
+            >
+              {melodyEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              <span>右手</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onToggleLeftHand}
-            aria-pressed={leftHandEnabled}
-            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1.5 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
-              leftHandEnabled
-                ? 'border-emerald-500 bg-emerald-600 text-white shadow-xs'
-                : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
-            }`}
-          >
-            {leftHandEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5" />
-            )}
-            <span>左手</span>
-          </button>
+            <button
+              type="button"
+              onClick={onToggleLeftHand}
+              aria-pressed={leftHandEnabled}
+              className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+                leftHandEnabled
+                  ? 'border-emerald-500 bg-emerald-600 text-white shadow-xs'
+                  : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
+              }`}
+            >
+              {leftHandEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              <span>左手</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onToggleMetronome}
-            aria-pressed={metronomeEnabled}
-            aria-label="メトロノーム"
-            className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
-              metronomeEnabled
-                ? 'border-amber-400 bg-amber-500 text-white shadow-xs'
-                : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
-            }`}
-          >
-            {metronomeEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden xl:inline">メトロノーム</span>
-            <span className="xl:hidden">メトロ</span>
-          </button>
+            <button
+              type="button"
+              onClick={onToggleMetronome}
+              aria-pressed={metronomeEnabled}
+              aria-label="メトロノーム"
+              className={`inline-flex h-7 items-center gap-0.5 rounded-lg border px-1 text-[11px] font-bold whitespace-nowrap transition active:scale-[0.98] lg:gap-1 lg:px-2 ${
+                metronomeEnabled
+                  ? 'border-amber-400 bg-amber-500 text-white shadow-xs'
+                  : 'border-stone-200 bg-stone-100 text-stone-500 hover:bg-stone-200'
+              }`}
+            >
+              {metronomeEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden xl:inline">メトロノーム</span>
+              <span className="xl:hidden">メトロ</span>
+            </button>
+          </div>
 
           {hasChords && (
             <button
@@ -251,7 +253,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               onClick={() => onChangeStandViewMode('scroll')}
               aria-pressed={standViewMode === 'scroll'}
               title="スクロール表示（横4小節固定・再生中は自動スクロール）"
-              className={`inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 lg:text-[11px] ${
+              className={`inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 lg:text-[11px] ${
                 standViewMode === 'scroll'
                   ? 'bg-stone-900 text-white shadow-2xs'
                   : 'text-stone-600 hover:bg-white'
@@ -265,7 +267,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               onClick={() => onChangeStandViewMode('page')}
               aria-pressed={standViewMode === 'page'}
               title="譜めくり表示（左右タップ／◀▶でページ送り・再生中は自動譜めくり）"
-              className={`inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 lg:text-[11px] ${
+              className={`inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:px-2 lg:text-[11px] ${
                 standViewMode === 'page'
                   ? 'bg-stone-900 text-white shadow-2xs'
                   : 'text-stone-600 hover:bg-white'
@@ -292,7 +294,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
               className={`inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border px-1 text-[10px] font-bold whitespace-nowrap transition active:scale-95 lg:gap-1 lg:px-2 lg:text-[11px] ${
                 wakeLockEnabled
                   ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
-                  : 'border-stone-400 bg-stone-400 text-white hover:bg-stone-500'
+                  : 'border-stone-300 bg-stone-300 text-white hover:bg-stone-400'
               }`}
             >
               <Sun className="h-3.5 w-3.5" />
@@ -304,7 +306,7 @@ export const MusicStandToolbar: React.FC<MusicStandToolbarProps> = ({
             type="button"
             onClick={onPrint}
             aria-label="楽譜を印刷またはPDF保存"
-            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-800 bg-stone-900 px-1.5 text-[11px] font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-stone-800 active:scale-[0.98] lg:gap-1 lg:px-2"
+            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-lg border border-stone-800 bg-stone-900 px-1 text-[11px] font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-stone-800 active:scale-[0.98] lg:gap-1 lg:px-2"
           >
             <Printer className="h-3.5 w-3.5" />
             <span className="xl:hidden">印刷</span>

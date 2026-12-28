@@ -70,5 +70,5 @@ export interface Song {
   arrangementMeta?: ArrangementMeta;
 }
 
-/** 2 = 8th note, 4 = quarter note, 8 = half note, 16 = whole note (in 16th-note ticks). */
-export type NoteDurationOption = 2 | 4 | 8 | 16;
+/** 1 = 16th note, 2 = 8th note, 4 = quarter note, 8 = half note, 16 = whole note (in 16th-note ticks). */
+export type NoteDurationOption = 1 | 2 | 4 | 8 | 16;

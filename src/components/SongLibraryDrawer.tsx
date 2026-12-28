@@ -203,14 +203,18 @@ export const SongLibraryDrawer: React.FC<SongLibraryDrawerProps> = ({
                 </p>
               )}
             </div>
+          </section>
 
+          {/* Standalone New Song Box */}
+          <section className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-2xs">
+            <h3 className="mb-2 text-xs font-bold text-stone-500">新規作成</h3>
             <button
               type="button"
               onClick={() => {
                 onNewSong();
                 onClose();
               }}
-              className="mt-2.5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-stone-300 bg-stone-50 text-xs font-bold text-stone-700 transition hover:bg-stone-100"
+              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-stone-300 bg-stone-50 text-xs font-bold text-stone-700 transition hover:bg-stone-100 active:scale-[0.98]"
             >
               <FilePlus2 className="h-4 w-4" />
               <span>新しい曲を作る</span>

@@ -348,10 +348,6 @@ export default function App() {
 
   const hasMelody = song.tracks.melody.length > 0;
   const hasLeftHand = song.tracks.leftHand.length > 0;
-  const hasNotes = useMemo(
-    () => hasMelody || hasLeftHand,
-    [hasMelody, hasLeftHand]
-  );
   const hasChords = useMemo(
     () =>
       Boolean(
@@ -455,26 +451,6 @@ export default function App() {
       audioEngineRef.current?.setMetronomeEnabled(next);
       return next;
     });
-  }, []);
-
-  const handleClearSong = useCallback(() => {
-    userEditedBeforeLoadRef.current = true;
-    audioEngineRef.current?.stop();
-    gridRef.current?.setPlayheadStep(null);
-    scoreRef.current?.setPlayheadStep(null);
-    scoreRef.current?.scrollToStart();
-    setArrangeStatus(null);
-    setHasUnsavedChanges(true);
-    setHistory((h) =>
-      commitSongChange(h, {
-        ...createEmptySong(h.present.title),
-        id: h.present.id,
-        createdAt: h.present.createdAt,
-        tempo: h.present.tempo,
-        keySignature: h.present.keySignature,
-        measureCount: h.present.measureCount,
-      })
-    );
   }, []);
 
   const handleAddNote = useCallback(
@@ -910,7 +886,6 @@ export default function App() {
           isSavedInLibrary={isSavedInLibrary}
           hasUnsavedChanges={hasUnsavedChanges}
           saveFeedback={saveFeedback}
-          onNewSong={() => void handleNewSong()}
           onOpenLibrary={() => setIsLibraryOpen(true)}
           onQuickSave={handleQuickSave}
           isPlaying={isPlaying}
@@ -926,12 +901,10 @@ export default function App() {
           onToggleLeftHand={handleToggleLeftHand}
           metronomeEnabled={metronomeEnabled}
           onToggleMetronome={handleToggleMetronome}
-          onClearSong={handleClearSong}
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          hasNotes={hasNotes}
           isSampledPianoReady={isSampledPianoReady}
           showOfflineGuideButton={!isStandalone}
           onOpenOfflineGuide={() => setIsOfflineGuideOpen(true)}

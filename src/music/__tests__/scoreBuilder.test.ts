@@ -326,4 +326,63 @@ describe('scoreBuilder', () => {
       })
     ).toBeNull();
   });
+
+  it('notates 16th notes, aligned trailing 16th rests, and dotted-8th + 16th rhythms accurately', () => {
+    // Single 16th note at tick 0 -> 16th note + 16th rest + 8th rest + quarter rest + half rest
+    const singleSixteenth = buildPartMeasureItems([makeNote('s1', 60, 0, 1)], 0, 16);
+    expect(sumTicks(singleSixteenth)).toBe(16);
+    expect(
+      singleSixteenth.map((item) => [item.kind, item.durationTicks, item.vexDuration])
+    ).toEqual([
+      ['note', 1, '16'],
+      ['rest', 1, '16'],
+      ['rest', 2, '8'],
+      ['rest', 4, 'q'],
+      ['rest', 8, 'h'],
+    ]);
+
+    // Four consecutive 16th notes on Beat 1
+    const fourSixteenths = buildPartMeasureItems(
+      [
+        makeNote('f1', 60, 0, 1),
+        makeNote('f2', 62, 1, 1),
+        makeNote('f3', 64, 2, 1),
+        makeNote('f4', 65, 3, 1),
+      ],
+      0,
+      16
+    );
+    expect(sumTicks(fourSixteenths)).toBe(16);
+    expect(
+      fourSixteenths.map((item) => [item.kind, item.durationTicks, item.vexDuration])
+    ).toEqual([
+      ['note', 1, '16'],
+      ['note', 1, '16'],
+      ['note', 1, '16'],
+      ['note', 1, '16'],
+      ['rest', 4, 'q'],
+      ['rest', 8, 'h'],
+    ]);
+
+    // Dotted 8th (3 ticks) + 16th (1 tick)
+    const dottedEighthSixteenth = buildPartMeasureItems(
+      [makeNote('d1', 64, 0, 3), makeNote('d2', 67, 3, 1)],
+      0,
+      16
+    );
+    expect(sumTicks(dottedEighthSixteenth)).toBe(16);
+    expect(
+      dottedEighthSixteenth.map((item) => [
+        item.kind,
+        item.durationTicks,
+        item.vexDuration,
+        item.dots,
+      ])
+    ).toEqual([
+      ['note', 3, '8', 1],
+      ['note', 1, '16', 0],
+      ['rest', 4, 'q', 0],
+      ['rest', 8, 'h', 0],
+    ]);
+  });
 });
