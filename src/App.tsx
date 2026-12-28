@@ -182,6 +182,7 @@ export default function App() {
   const gridRef = useRef<PianoRollGridHandle | null>(null);
   const scoreRef = useRef<GrandStaffViewHandle | null>(null);
   const gameRef = useRef<RhythmGameViewHandle | null>(null);
+  const wasPlayingRef = useRef<boolean>(false);
 
   const audioEngineRef = useRef<AudioEngine | null>(null);
   if (!audioEngineRef.current) {
@@ -294,14 +295,19 @@ export default function App() {
   // 60fps playhead animation loop while playing
   useEffect(() => {
     if (!isPlaying) {
+      const justStopped = wasPlayingRef.current;
+      wasPlayingRef.current = false;
       const step = audioEngineRef.current?.getCurrentStep() ?? 0;
       const pausedOrNull = step > 0 ? step : null;
-      gridRef.current?.setPlayheadStep(pausedOrNull);
-      scoreRef.current?.setPlayheadStep(pausedOrNull);
+      const followOpt =
+        justStopped && step > 0 ? { autoFollow: true } : undefined;
+      gridRef.current?.setPlayheadStep(pausedOrNull, followOpt);
+      scoreRef.current?.setPlayheadStep(pausedOrNull, followOpt);
       gameRef.current?.setPlayheadStep(step, false);
       return;
     }
 
+    wasPlayingRef.current = true;
     let rafId = 0;
     const tick = () => {
       const step = audioEngineRef.current?.getCurrentStep() ?? 0;
@@ -410,7 +416,7 @@ export default function App() {
     const engine = audioEngineRef.current;
     if (!engine) return;
     if (engine.getIsPlaying()) {
-      engine.pause();
+      engine.stopToPlayStart();
     } else if (viewMode === 'game') {
       void engine.play(undefined, { leadInSteps: 16 });
     } else {

@@ -39,6 +39,7 @@ export class AudioEngine {
   private isPlaying = false;
   private isLooping = false;
   private pausedStep = 0;
+  private lastPlayStartStep = 0;
   private activePlaybackEndTicks = 0;
 
   private playAnchorAudioTime = 0;
@@ -332,6 +333,7 @@ export class AudioEngine {
     this.stopInternal(false);
 
     this.isPlaying = true;
+    this.lastPlayStartStep = startStep;
     this.pausedStep = startStep;
     this.activePlaybackEndTicks = this.getActiveEndTicks(startStep);
     this.playAnchorAudioTime = ctx.currentTime + 0.03;
@@ -351,8 +353,15 @@ export class AudioEngine {
     this.stopInternal(true);
   }
 
+  public stopToPlayStart(): void {
+    const totalTicks = getTotalTicks(this.song);
+    this.pausedStep = Math.max(0, Math.min(totalTicks, this.lastPlayStartStep));
+    this.stopInternal(true);
+  }
+
   public stop(): void {
     this.pausedStep = 0;
+    this.lastPlayStartStep = 0;
     this.stopInternal(true);
   }
 
@@ -360,6 +369,7 @@ export class AudioEngine {
     const totalTicks = getTotalTicks(this.song);
     const clamped = Math.max(0, Math.min(totalTicks, step));
     this.pausedStep = clamped;
+    this.lastPlayStartStep = clamped;
     if (this.isPlaying) {
       void this.play(clamped);
     }
@@ -380,7 +390,15 @@ export class AudioEngine {
     }
     const endTicks = this.activePlaybackEndTicks || getPlaybackEndTicks(this.song);
     if (this.isLooping && endTicks > 0) {
-      return ((step % endTicks) + endTicks) % endTicks;
+      const loopStart =
+        this.lastPlayStartStep >= 0 && this.lastPlayStartStep < endTicks
+          ? this.lastPlayStartStep
+          : 0;
+      if (step < loopStart) {
+        return step;
+      }
+      const loopSpan = Math.max(1, endTicks - loopStart);
+      return loopStart + (((step - loopStart) % loopSpan) + loopSpan) % loopSpan;
     }
     return Math.max(0, Math.min(endTicks, step));
   }
@@ -448,7 +466,10 @@ export class AudioEngine {
     this.clearAutoStopTimer();
     const wasPlaying = this.isPlaying;
     this.isPlaying = false;
-    this.pausedStep = 0;
+    this.pausedStep = Math.max(
+      0,
+      Math.min(getTotalTicks(this.song), this.lastPlayStartStep)
+    );
     if (wasPlaying) {
       this.callbacks.onPlayStateChange?.(false);
     }
@@ -481,9 +502,13 @@ export class AudioEngine {
           (endTicks - this.playAnchorStep) * secondsPerStep;
 
         if (this.isLooping) {
+          const loopStart =
+            this.lastPlayStartStep >= 0 && this.lastPlayStartStep < endTicks
+              ? this.lastPlayStartStep
+              : 0;
           this.playAnchorAudioTime = endAudioTime;
-          this.playAnchorStep = 0;
-          this.nextScheduleStep = 0;
+          this.playAnchorStep = loopStart;
+          this.nextScheduleStep = Math.ceil(loopStart);
           continue;
         } else {
           const delayMs = Math.max(
