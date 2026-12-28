@@ -10,19 +10,17 @@ import React, {
 import {
   TICKS_PER_BEAT,
   getKeySignatureOption,
-  getPlaybackEndTicks,
   getTicksPerMeasure,
   getTotalTicks,
 } from '../music/pitchUtils';
 import {
+  computeDragScrollStep,
   computeKeyboardLayout,
   computeSongKeyboardRange,
-  evaluateNoteHit,
   formatGameNoteLabel,
   projectHighwayPoint,
   type FallSpeedPreset,
   type GameNoteItem,
-  type HitJudgment,
   type KeyboardRangeMode,
   type NoteLabelMode,
 } from '../music/rhythmGame';
@@ -30,7 +28,6 @@ import type { PartId, Song } from '../types/music';
 
 export interface RhythmGameViewHandle {
   setPlayheadStep: (step: number | null, isPlaying?: boolean) => void;
-  resetStats: () => void;
 }
 
 interface RhythmGameViewProps {
@@ -43,7 +40,8 @@ interface RhythmGameViewProps {
   labelMode: NoteLabelMode;
   onPlayKey: (pitch: number, part: PartId) => void;
   onSeekStep: (step: number) => void;
-  onTogglePlay: () => void;
+  onPausePlayback: () => void;
+  onResumeFromStep: (step: number) => void;
 }
 
 interface HitBurst {
@@ -51,46 +49,34 @@ interface HitBurst {
   color: string;
   createdAt: number;
   durationMs: number;
-  strong: boolean;
 }
 
-interface JudgmentBanner {
-  id: number;
-  judgment: HitJudgment;
-  combo: number;
-  points: number;
+interface HighwayDragState {
+  pointerId: number;
+  startClientY: number;
+  startStep: number;
+  wasPlaying: boolean;
 }
 
-const JUDGMENT_STYLES: Record<HitJudgment, string> = {
-  PERFECT: 'text-amber-300 drop-shadow-[0_0_12px_rgba(252,211,77,0.8)]',
-  GREAT: 'text-sky-300 drop-shadow-[0_0_12px_rgba(56,189,248,0.8)]',
-  GOOD: 'text-emerald-300 drop-shadow-[0_0_10px_rgba(52,211,153,0.75)]',
-};
-
-function drawRoundedTrapezoid(
+function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
-  xTopL: number,
-  xTopR: number,
-  yTop: number,
-  xBotL: number,
-  xBotR: number,
-  yBot: number
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number
 ): void {
-  const h = yBot - yTop;
-  if (h <= 0.5) return;
-  const rTop = Math.min(4, Math.max(0, (xTopR - xTopL) * 0.25), h * 0.35);
-  const rBot = Math.min(5, Math.max(0, (xBotR - xBotL) * 0.25), h * 0.35);
-
+  const r = Math.max(0, Math.min(radius, w * 0.4, h * 0.4));
   ctx.beginPath();
-  ctx.moveTo(xTopL + rTop, yTop);
-  ctx.lineTo(xTopR - rTop, yTop);
-  ctx.quadraticCurveTo(xTopR, yTop, xTopR + (xBotR - xTopR) * (rTop / Math.max(1, h)), yTop + rTop);
-  ctx.lineTo(xBotR - (xBotR - xTopR) * (rBot / Math.max(1, h)), yBot - rBot);
-  ctx.quadraticCurveTo(xBotR, yBot, xBotR - rBot, yBot);
-  ctx.lineTo(xBotL + rBot, yBot);
-  ctx.quadraticCurveTo(xBotL, yBot, xBotL + (xTopL - xBotL) * (rBot / Math.max(1, h)), yBot - rBot);
-  ctx.lineTo(xTopL - (xTopL - xBotL) * (rTop / Math.max(1, h)), yTop + rTop);
-  ctx.quadraticCurveTo(xTopL, yTop, xTopL + rTop, yTop);
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
 }
 
@@ -107,7 +93,9 @@ export const RhythmGameView = React.forwardRef<
     rangeMode,
     labelMode,
     onPlayKey,
-  onSeekStep,
+    onSeekStep,
+    onPausePlayback,
+    onResumeFromStep,
   },
   ref
 ) {
@@ -120,29 +108,25 @@ export const RhythmGameView = React.forwardRef<
   const countdownRef = useRef<HTMLDivElement | null>(null);
 
   const keyGlowMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
-  const keyBaseStateRef = useRef<Map<number, 'none' | 'melody' | 'leftHand' | 'both'>>(
-    new Map()
-  );
+  const keyBaseStateRef = useRef<
+    Map<number, 'none' | 'melody' | 'leftHand' | 'both'>
+  >(new Map());
   const manualPressedCountRef = useRef<Map<number, number>>(new Map());
   const activePointersRef = useRef<Map<number, number>>(new Map());
   const scrubPointerIdRef = useRef<number | null>(null);
+  const highwayDragRef = useRef<HighwayDragState | null>(null);
 
   const currentStepRef = useRef<number>(0);
-  const lastStepRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(isPlaying);
   isPlayingRef.current = isPlaying;
 
-  const judgedIdsRef = useRef<Set<string>>(new Set());
   const hitBurstsRef = useRef<HitBurst[]>([]);
   const burstRafRef = useRef<number | null>(null);
-  const bannerTimerRef = useRef<number | null>(null);
-  const bannerCounterRef = useRef<number>(0);
 
   const [canvasWidth, setCanvasWidth] = useState<number>(1024);
-  const [highwayHeight, setHighwayHeight] = useState<number>(420);
-  const [score, setScore] = useState<number>(0);
-  const [combo, setCombo] = useState<number>(0);
-  const [banner, setBanner] = useState<JudgmentBanner | null>(null);
+  const [highwayHeight, setHighwayHeight] = useState<number>(580);
+  const highwayHeightRef = useRef<number>(highwayHeight);
+  highwayHeightRef.current = highwayHeight;
 
   const songRef = useRef<Song>(song);
   songRef.current = song;
@@ -159,7 +143,7 @@ export const RhythmGameView = React.forwardRef<
     () => getTicksPerMeasure(song.timeSignature),
     [song.timeSignature]
   );
-  const playbackEndTicks = useMemo(() => getPlaybackEndTicks(song), [song]);
+  const totalTicks = useMemo(() => getTotalTicks(song), [song]);
   const keyOption = useMemo(
     () => getKeySignatureOption(song.keySignature),
     [song.keySignature]
@@ -274,43 +258,31 @@ export const RhythmGameView = React.forwardRef<
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1. Deep obsidian sky background with subtle horizon glow
+      // 1. Clean dark obsidian background
       const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-      bgGrad.addColorStop(0, '#050811');
-      bgGrad.addColorStop(0.55, '#0d1426');
-      bgGrad.addColorStop(1, '#141e35');
+      bgGrad.addColorStop(0, '#070b15');
+      bgGrad.addColorStop(0.55, '#0d1425');
+      bgGrad.addColorStop(1, '#121b30');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle atmospheric lane wash for black key columns
+      // Straight vertical subtle lane shading for black key columns
       for (let i = 0; i < curLayout.keys.length; i++) {
         const k = curLayout.keys[i];
         if (!k.isBlack) continue;
-        const pTopL = projectHighwayPoint(k.x, 0, width, height);
-        const pTopR = projectHighwayPoint(k.x + k.width, 0, width, height);
-        const pBotL = projectHighwayPoint(k.x, 1, width, height);
-        const pBotR = projectHighwayPoint(k.x + k.width, 1, width, height);
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.beginPath();
-        ctx.moveTo(pTopL.x, pTopL.y);
-        ctx.lineTo(pTopR.x, pTopR.y);
-        ctx.lineTo(pBotR.x, pBotR.y);
-        ctx.lineTo(pBotL.x, pBotL.y);
-        ctx.closePath();
-        ctx.fill();
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.fillRect(k.x, 0, k.width, height);
       }
 
-      // 2. Perspective vertical lane lines (crisp white lines at every C octave)
+      // 2. Straight vertical lane lines (brighter white at every C octave)
       for (let i = 0; i < curLayout.keys.length; i++) {
         const k = curLayout.keys[i];
         if (k.isBlack) continue;
-        const pTop = projectHighwayPoint(k.x, 0, width, height);
-        const pBot = projectHighwayPoint(k.x, 1, width, height);
         ctx.beginPath();
-        ctx.moveTo(pTop.x, pTop.y);
-        ctx.lineTo(pBot.x, pBot.y);
+        ctx.moveTo(k.x, 0);
+        ctx.lineTo(k.x, height);
         if (k.isC) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.4)';
           ctx.lineWidth = 1.5;
         } else {
           ctx.strokeStyle = 'rgba(255,255,255,0.08)';
@@ -319,53 +291,57 @@ export const RhythmGameView = React.forwardRef<
         ctx.stroke();
       }
       // Right outer edge line
-      const rightTop = projectHighwayPoint(width, 0, width, height);
-      const rightBot = projectHighwayPoint(width, 1, width, height);
       ctx.beginPath();
-      ctx.moveTo(rightTop.x, rightTop.y);
-      ctx.lineTo(rightBot.x, rightBot.y);
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.moveTo(width, 0);
+      ctx.lineTo(width, height);
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // 3. Scrolling horizontal beat & measure lines
+      // 3. Horizontal beat & measure lines (visible window = 2 measures at 1.0×)
       const curSong = songRef.current;
       const curTicksPerMeasure = getTicksPerMeasure(curSong.timeSignature);
       const curTotalTicks = getTotalTicks(curSong);
-      const lookaheadSteps = 16 / fallSpeedRef.current;
-      const windowStart = step - 1.5;
+      const lookaheadSteps = (curTicksPerMeasure * 2) / fallSpeedRef.current;
+      const windowStart = step - 1;
       const windowEnd = step + lookaheadSteps;
 
-      const firstBeat = Math.max(0, Math.floor(windowStart / TICKS_PER_BEAT) * TICKS_PER_BEAT);
-      for (let beatStep = firstBeat; beatStep <= Math.min(curTotalTicks, windowEnd); beatStep += TICKS_PER_BEAT) {
+      const firstBeat = Math.max(
+        0,
+        Math.floor(windowStart / TICKS_PER_BEAT) * TICKS_PER_BEAT
+      );
+      for (
+        let beatStep = firstBeat;
+        beatStep <= Math.min(curTotalTicks, windowEnd);
+        beatStep += TICKS_PER_BEAT
+      ) {
         const u = 1 - (beatStep - step) / lookaheadSteps;
-        if (u < 0 || u > 1.02) continue;
-        const pL = projectHighwayPoint(0, u, width, height);
-        const pR = projectHighwayPoint(width, u, width, height);
+        if (u < -0.02 || u > 1.02) continue;
+        const p = projectHighwayPoint(0, u, width, height);
         const isMeasureLine = beatStep % curTicksPerMeasure === 0;
         ctx.beginPath();
-        ctx.moveTo(pL.x, pL.y);
-        ctx.lineTo(pR.x, pR.y);
+        ctx.moveTo(0, p.y);
+        ctx.lineTo(width, p.y);
         if (isMeasureLine) {
-          ctx.strokeStyle = `rgba(255,255,255,${(0.08 + u * 0.2).toFixed(3)})`;
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
           ctx.lineWidth = 1.25;
         } else {
-          ctx.strokeStyle = `rgba(255,255,255,${(0.02 + u * 0.06).toFixed(3)})`;
+          ctx.strokeStyle = 'rgba(255,255,255,0.07)';
           ctx.lineWidth = 1;
         }
         ctx.stroke();
 
-        if (isMeasureLine && u > 0.05 && u < 0.98) {
+        if (isMeasureLine && p.y >= 12 && p.y <= height - 4) {
           const measureNum = Math.floor(beatStep / curTicksPerMeasure) + 1;
-          ctx.fillStyle = `rgba(226,232,240,${(0.25 + u * 0.45).toFixed(3)})`;
-          ctx.font = `700 ${Math.round(9 + u * 3)}px system-ui, -apple-system, sans-serif`;
+          ctx.fillStyle = 'rgba(226,232,240,0.72)';
+          ctx.font = '700 11px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(String(measureNum), pL.x + 6, pL.y - 3);
+          ctx.fillText(String(measureNum), 6, p.y - 3);
         }
       }
 
-      // 4. Falling notes (white-key lanes first, then black-key lanes on top)
+      // 4. Straight vertical falling notes (white-key lanes first, black-key lanes on top)
       const notes = gameNotesRef.current;
       const curLabelMode = labelModeRef.current;
       const activeKeyStates = new Map<number, 'melody' | 'leftHand' | 'both'>();
@@ -394,14 +370,13 @@ export const RhythmGameView = React.forwardRef<
         const uTop = Math.min(1, Math.max(0, rawUTop));
         if (uBot <= uTop) return;
 
-        const inset = Math.max(0.8, geom.width * (isBlackKeyNote ? 0.05 : 0.06));
-        const xL = geom.x + inset;
-        const xR = geom.x + geom.width - inset;
-
-        const pTopL = projectHighwayPoint(xL, uTop, width, height);
-        const pTopR = projectHighwayPoint(xR, uTop, width, height);
-        const pBotL = projectHighwayPoint(xL, uBot, width, height);
-        const pBotR = projectHighwayPoint(xR, uBot, width, height);
+        const inset = Math.max(1, geom.width * (isBlackKeyNote ? 0.05 : 0.06));
+        const x = geom.x + inset;
+        const w = Math.max(2, geom.width - inset * 2);
+        const yTop = projectHighwayPoint(x, uTop, width, height).y;
+        const yBot = projectHighwayPoint(x, uBot, width, height).y;
+        const blockHeight = yBot - yTop;
+        if (blockHeight <= 0.5) return;
 
         const isMelody = note.part === 'melody';
         const isMuted = isMelody
@@ -418,7 +393,7 @@ export const RhythmGameView = React.forwardRef<
           ctx.shadowBlur = 14;
         }
 
-        const grad = ctx.createLinearGradient(0, pTopL.y, 0, pBotL.y);
+        const grad = ctx.createLinearGradient(0, yTop, 0, yBot);
         if (isMelody) {
           if (isBlackKeyNote) {
             grad.addColorStop(0, '#0284c7');
@@ -441,38 +416,26 @@ export const RhythmGameView = React.forwardRef<
           }
         }
 
-        drawRoundedTrapezoid(
-          ctx,
-          pTopL.x,
-          pTopR.x,
-          pTopL.y,
-          pBotL.x,
-          pBotR.x,
-          pBotL.y
-        );
+        drawRoundedRect(ctx, x, yTop, w, blockHeight, 5);
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Subtle crisp outline + glowing leading front cap
         ctx.shadowBlur = 0;
         ctx.strokeStyle = isMelody
-          ? 'rgba(224,242,254,0.85)'
-          : 'rgba(209,250,229,0.85)';
+          ? 'rgba(224,242,254,0.88)'
+          : 'rgba(209,250,229,0.88)';
         ctx.lineWidth = isActiveNow ? 1.8 : 1;
         ctx.stroke();
 
-        const blockHeight = pBotL.y - pTopL.y;
         const capH = Math.min(4.5, blockHeight * 0.35);
         if (capH >= 1.5) {
           ctx.fillStyle = isMelody
             ? 'rgba(240,249,255,0.92)'
             : 'rgba(236,253,245,0.92)';
-          ctx.fillRect(pBotL.x + 1.5, pBotL.y - capH, Math.max(1, pBotR.x - pBotL.x - 3), capH - 0.5);
+          ctx.fillRect(x + 1.5, yBot - capH, Math.max(1, w - 3), capH - 0.5);
         }
 
-        // Crisp note label near the leading bottom edge
-        const botWidth = pBotR.x - pBotL.x;
-        if (curLabelMode !== 'off' && botWidth >= 14 && blockHeight >= 15) {
+        if (curLabelMode !== 'off' && w >= 14 && blockHeight >= 15) {
           const text = formatGameNoteLabel(
             note.pitch,
             curLabelMode,
@@ -482,17 +445,13 @@ export const RhythmGameView = React.forwardRef<
           if (text) {
             const fontSize = Math.max(
               9,
-              Math.min(curLabelMode === 'solfege' ? 11 : 13, botWidth * 0.52)
+              Math.min(curLabelMode === 'solfege' ? 11 : 13, w * 0.52)
             );
             ctx.font = `800 ${fontSize}px system-ui, -apple-system, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
             ctx.fillStyle = isMelody ? '#082f49' : '#022c22';
-            ctx.fillText(
-              text,
-              (pBotL.x + pBotR.x) / 2,
-              pBotL.y - Math.max(2, capH * 0.65)
-            );
+            ctx.fillText(text, x + w / 2, yBot - Math.max(2, capH * 0.65));
           }
         }
 
@@ -531,16 +490,17 @@ export const RhythmGameView = React.forwardRef<
       }
       changed.forEach((midi) => applyKeyGlowVisual(midi));
 
-      // 6. Top horizon fade mask for smooth note emergence
-      const topFade = ctx.createLinearGradient(0, 0, 0, Math.min(72, height * 0.24));
-      topFade.addColorStop(0, 'rgba(5,8,17,0.94)');
-      topFade.addColorStop(1, 'rgba(5,8,17,0)');
+      // 6. Subtle top edge fade (20px) so all 2 measures stay clearly readable
+      const topFadeH = Math.min(20, height * 0.08);
+      const topFade = ctx.createLinearGradient(0, 0, 0, topFadeH);
+      topFade.addColorStop(0, 'rgba(7,11,21,0.55)');
+      topFade.addColorStop(1, 'rgba(7,11,21,0)');
       ctx.fillStyle = topFade;
-      ctx.fillRect(0, 0, width, Math.min(72, height * 0.24));
+      ctx.fillRect(0, 0, width, topFadeH);
 
       // 7. Hit-line bar & active radial glow bursts
       const hitLineY = height - 2;
-      ctx.fillStyle = 'rgba(255,255,255,0.86)';
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
       ctx.shadowColor = 'rgba(186,230,253,0.75)';
       ctx.shadowBlur = 10;
       ctx.fillRect(0, hitLineY - 1.5, width, 3.5);
@@ -573,7 +533,7 @@ export const RhythmGameView = React.forwardRef<
         ctx.fill();
       }
 
-      // Transient manual hit burst rings
+      // Transient manual key-press ripple rings
       const nowMs = performance.now();
       const aliveBursts: HitBurst[] = [];
       for (let i = 0; i < hitBurstsRef.current.length; i++) {
@@ -583,10 +543,10 @@ export const RhythmGameView = React.forwardRef<
         aliveBursts.push(b);
         const t = age / b.durationMs;
         const ease = 1 - Math.pow(1 - t, 3);
-        const radius = (b.strong ? 14 : 10) + ease * (b.strong ? 44 : 26);
-        const alpha = (1 - t) * (b.strong ? 0.9 : 0.65);
+        const radius = 10 + ease * 26;
+        const alpha = (1 - t) * 0.65;
         ctx.strokeStyle = b.color.replace('ALPHA', alpha.toFixed(3));
-        ctx.lineWidth = (1 - t) * (b.strong ? 4 : 2.5);
+        ctx.lineWidth = (1 - t) * 2.5;
         ctx.beginPath();
         ctx.arc(b.x, hitLineY, radius, Math.PI, 0);
         ctx.stroke();
@@ -596,8 +556,11 @@ export const RhythmGameView = React.forwardRef<
       ctx.restore();
 
       // 8. Imperative HUD updates (progress bar, measure readout, lead-in countdown)
-      const safeEnd = Math.max(1, getPlaybackEndTicks(curSong));
-      const pct = Math.max(0, Math.min(100, (Math.max(0, step) / safeEnd) * 100));
+      const safeTotal = Math.max(1, curTotalTicks);
+      const pct = Math.max(
+        0,
+        Math.min(100, (Math.max(0, step) / safeTotal) * 100)
+      );
       if (progressFillRef.current) {
         progressFillRef.current.style.width = `${pct.toFixed(2)}%`;
       }
@@ -645,19 +608,8 @@ export const RhythmGameView = React.forwardRef<
         if (playing !== undefined) {
           isPlayingRef.current = playing;
         }
-        // Reset judged set when song loops back to start
-        if (nextStep < lastStepRef.current - 4) {
-          judgedIdsRef.current.clear();
-        }
-        lastStepRef.current = nextStep;
         currentStepRef.current = nextStep;
         renderFrame(nextStep);
-      },
-      resetStats: () => {
-        judgedIdsRef.current.clear();
-        setScore(0);
-        setCombo(0);
-        setBanner(null);
       },
     }),
     [renderFrame]
@@ -705,36 +657,94 @@ export const RhythmGameView = React.forwardRef<
     renderFrame,
   ]);
 
-  // Clear timers / RAF on unmount
+  // Native non-passive wheel scrolling on the highway
+  useEffect(() => {
+    const el = highwayRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const curSong = songRef.current;
+      const curTicksPerMeasure = getTicksPerMeasure(curSong.timeSignature);
+      const curTotalTicks = getTotalTicks(curSong);
+      const lookaheadSteps = (curTicksPerMeasure * 2) / fallSpeedRef.current;
+      const nextStep = computeDragScrollStep({
+        startStep: Math.max(0, currentStepRef.current),
+        deltaY: e.deltaY,
+        highwayHeight: highwayHeightRef.current,
+        lookaheadSteps,
+        maxStep: curTotalTicks,
+      });
+      onSeekStep(nextStep);
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [onSeekStep]);
+
+  // Clear RAF on unmount
   useEffect(() => {
     return () => {
       if (burstRafRef.current !== null) {
         window.cancelAnimationFrame(burstRafRef.current);
       }
-      if (bannerTimerRef.current !== null) {
-        window.clearTimeout(bannerTimerRef.current);
-      }
     };
   }, []);
 
-  const showJudgmentBanner = useCallback(
-    (judgment: HitJudgment, nextCombo: number, points: number) => {
-      bannerCounterRef.current += 1;
-      setBanner({
-        id: bannerCounterRef.current,
-        judgment,
-        combo: nextCombo,
-        points,
-      });
-      if (bannerTimerRef.current !== null) {
-        window.clearTimeout(bannerTimerRef.current);
+  const handleHighwayPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!e.isPrimary) return;
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if unsupported
       }
-      bannerTimerRef.current = window.setTimeout(() => {
-        setBanner(null);
-        bannerTimerRef.current = null;
-      }, 600);
+      const wasPlaying = isPlayingRef.current;
+      if (wasPlaying) {
+        onPausePlayback();
+      }
+      highwayDragRef.current = {
+        pointerId: e.pointerId,
+        startClientY: e.clientY,
+        startStep: Math.max(0, currentStepRef.current),
+        wasPlaying,
+      };
     },
-    []
+    [onPausePlayback]
+  );
+
+  const handleHighwayPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = highwayDragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const curSong = songRef.current;
+      const curTicksPerMeasure = getTicksPerMeasure(curSong.timeSignature);
+      const curTotalTicks = getTotalTicks(curSong);
+      const lookaheadSteps = (curTicksPerMeasure * 2) / fallSpeedRef.current;
+      const nextStep = computeDragScrollStep({
+        startStep: drag.startStep,
+        deltaY: e.clientY - drag.startClientY,
+        highwayHeight: highwayHeightRef.current,
+        lookaheadSteps,
+        maxStep: curTotalTicks,
+      });
+      onSeekStep(nextStep);
+    },
+    [onSeekStep]
+  );
+
+  const handleHighwayPointerEnd = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = highwayDragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      highwayDragRef.current = null;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      if (drag.wasPlaying) {
+        onResumeFromStep(Math.max(0, currentStepRef.current));
+      }
+    },
+    [onResumeFromStep]
   );
 
   const handleKeyPointerDown = useCallback(
@@ -758,47 +768,17 @@ export const RhythmGameView = React.forwardRef<
       onPlayKey(midi, defaultPart);
 
       const geom = layoutRef.current.keyByMidi.get(midi);
-      let hitStrong = false;
-      let burstColor = 'rgba(251,191,36,ALPHA)';
-
-      if (isPlayingRef.current) {
-        const result = evaluateNoteHit({
-          pitch: midi,
-          currentStep: currentStepRef.current,
-          tempo: songRef.current.tempo,
-          notes: gameNotesRef.current,
-          judgedIds: judgedIdsRef.current,
-        });
-        if (result) {
-          judgedIdsRef.current.add(result.noteId);
-          hitStrong = true;
-          burstColor =
-            result.judgment === 'PERFECT'
-              ? 'rgba(252,211,77,ALPHA)'
-              : result.judgment === 'GREAT'
-                ? 'rgba(56,189,248,ALPHA)'
-                : 'rgba(52,211,153,ALPHA)';
-          setScore((prev) => prev + result.points);
-          setCombo((prev) => {
-            const next = prev + 1;
-            showJudgmentBanner(result.judgment, next, result.points);
-            return next;
-          });
-        }
-      }
-
       if (geom) {
         hitBurstsRef.current.push({
           x: geom.centerX,
-          color: burstColor,
+          color: 'rgba(251,191,36,ALPHA)',
           createdAt: performance.now(),
-          durationMs: hitStrong ? 420 : 280,
-          strong: hitStrong,
+          durationMs: 280,
         });
         scheduleBurstLoop();
       }
     },
-    [applyKeyGlowVisual, onPlayKey, scheduleBurstLoop, showJudgmentBanner]
+    [applyKeyGlowVisual, onPlayKey, scheduleBurstLoop]
   );
 
   const releasePointerKey = useCallback(
@@ -827,10 +807,9 @@ export const RhythmGameView = React.forwardRef<
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0) return;
       const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const targetStep = ratio * Math.max(1, playbackEndTicks);
-      onSeekStep(targetStep);
+      onSeekStep(ratio * Math.max(1, totalTicks));
     },
-    [onSeekStep, playbackEndTicks]
+    [onSeekStep, totalTicks]
   );
 
   const handleScrubPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -884,13 +863,13 @@ export const RhythmGameView = React.forwardRef<
           role="slider"
           aria-label="再生位置シーク"
           aria-valuemin={0}
-          aria-valuemax={Math.max(1, Math.round(playbackEndTicks / ticksPerMeasure))}
+          aria-valuemax={Math.max(1, Math.round(totalTicks / ticksPerMeasure))}
           onPointerDown={handleScrubPointerDown}
           onPointerMove={handleScrubPointerMove}
           onPointerUp={handleScrubPointerEnd}
           onPointerCancel={handleScrubPointerEnd}
           style={{ touchAction: 'none' }}
-          className="relative mx-1 flex h-5 max-w-[320px] flex-1 cursor-pointer items-center"
+          className="relative mx-1 flex h-5 max-w-[360px] flex-1 cursor-pointer items-center"
         >
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
             <div
@@ -901,27 +880,31 @@ export const RhythmGameView = React.forwardRef<
           </div>
         </div>
 
-        {/* Legend + Score/Combo */}
-        <div className="flex shrink-0 items-center gap-2 text-[11px] font-bold whitespace-nowrap">
-          <span className="hidden items-center gap-1 text-sky-300 sm:inline-flex">
+        {/* Hand color legend */}
+        <div className="flex shrink-0 items-center gap-2.5 text-[11px] font-bold whitespace-nowrap">
+          <span className="inline-flex items-center gap-1 text-sky-300">
             <span className="h-2 w-2 rounded-full bg-sky-400" />
             右手
           </span>
-          <span className="hidden items-center gap-1 text-emerald-300 sm:inline-flex">
+          <span className="inline-flex items-center gap-1 text-emerald-300">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
             左手
-          </span>
-          <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 tabular-nums text-amber-200">
-            SCORE {score}
-            {combo > 1 && (
-              <span className="ml-1.5 text-sky-300">{combo} COMBO</span>
-            )}
           </span>
         </div>
       </div>
 
-      {/* 2.5D Perspective Falling-Notes Highway */}
-      <div ref={highwayRef} className="relative min-h-0 flex-1 overflow-hidden">
+      {/* Straight Vertical Falling-Notes Highway (drag vertically or wheel to scrub) */}
+      <div
+        ref={highwayRef}
+        onPointerDown={handleHighwayPointerDown}
+        onPointerMove={handleHighwayPointerMove}
+        onPointerUp={handleHighwayPointerEnd}
+        onPointerCancel={handleHighwayPointerEnd}
+        onLostPointerCapture={handleHighwayPointerEnd}
+        style={{ touchAction: 'none' }}
+        title="上下にドラッグ／スクロールして再生位置を移動"
+        className="relative min-h-0 flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
+      >
         <canvas ref={canvasRef} className="block h-full w-full" />
 
         {/* Lead-in Countdown Overlay */}
@@ -930,25 +913,6 @@ export const RhythmGameView = React.forwardRef<
           style={{ opacity: 0 }}
           className="pointer-events-none absolute inset-x-0 top-1/3 text-center text-3xl font-black tracking-widest text-amber-200 drop-shadow-[0_2px_16px_rgba(251,191,36,0.7)] transition-opacity duration-150 sm:text-4xl"
         />
-
-        {/* Hit Judgment Banner */}
-        {banner && (
-          <div
-            key={banner.id}
-            className="pointer-events-none absolute inset-x-0 bottom-10 flex flex-col items-center justify-center"
-          >
-            <div
-              className={`text-2xl font-black tracking-wider sm:text-3xl ${JUDGMENT_STYLES[banner.judgment]}`}
-            >
-              {banner.judgment}!
-            </div>
-            {banner.combo > 1 && (
-              <div className="mt-0.5 text-xs font-extrabold tracking-widest text-white/90">
-                {banner.combo} COMBO (+{banner.points})
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Empty-song gentle hint */}
         {!hasAnyNotes && (
@@ -960,12 +924,12 @@ export const RhythmGameView = React.forwardRef<
         )}
       </div>
 
-      {/* Pixel-Aligned Interactive Multi-Touch Piano Keyboard */}
+      {/* Pixel-Aligned Interactive Half-Height Piano Keyboard */}
       <div
         role="group"
         aria-label="演奏用ピアノ鍵盤"
         style={{ touchAction: 'none' }}
-        className="relative h-[172px] shrink-0 overflow-hidden border-t-2 border-white/80 bg-[#0c101b] sm:h-[200px] lg:h-[220px]"
+        className="relative h-[86px] shrink-0 overflow-hidden border-t-2 border-white/80 bg-[#0c101b] sm:h-[100px] lg:h-[110px]"
       >
         {/* White Keys */}
         {whiteKeys.map((k) => {
@@ -988,16 +952,15 @@ export const RhythmGameView = React.forwardRef<
                 left: `${k.x}px`,
                 width: `${k.width}px`,
               }}
-              className="absolute inset-y-0 flex cursor-pointer flex-col justify-end rounded-b-[5px] border-r border-stone-300 bg-gradient-to-b from-stone-100 via-white to-stone-200 pb-2 text-center shadow-[inset_0_-3px_6px_rgba(0,0,0,0.08)]"
+              className="absolute inset-y-0 flex cursor-pointer flex-col justify-end rounded-b-[4px] border-r border-stone-300 bg-gradient-to-b from-stone-100 via-white to-stone-200 pb-1.5 text-center shadow-[inset_0_-2px_4px_rgba(0,0,0,0.08)]"
             >
-              {/* Luminous vertical active key beam overlay */}
               <div
                 ref={(el) => {
                   if (el) keyGlowMapRef.current.set(k.midi, el);
                   else keyGlowMapRef.current.delete(k.midi);
                 }}
                 style={{ opacity: 0 }}
-                className="pointer-events-none absolute inset-0 rounded-b-[5px] transition-opacity duration-75"
+                className="pointer-events-none absolute inset-0 rounded-b-[4px] transition-opacity duration-75"
               />
               {label && (
                 <span
@@ -1038,7 +1001,7 @@ export const RhythmGameView = React.forwardRef<
                 left: `${k.x}px`,
                 width: `${k.width}px`,
               }}
-              className="absolute top-0 z-10 flex h-[61%] cursor-pointer flex-col justify-end rounded-b-[4px] border border-stone-950 bg-gradient-to-b from-stone-800 via-stone-900 to-black pb-1.5 text-center shadow-[0_4px_6px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.2)]"
+              className="absolute top-0 z-10 flex h-[58%] cursor-pointer flex-col justify-end rounded-b-[3px] border border-stone-950 bg-gradient-to-b from-stone-800 via-stone-900 to-black pb-1 text-center shadow-[0_3px_5px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.2)]"
             >
               <div
                 ref={(el) => {
@@ -1046,7 +1009,7 @@ export const RhythmGameView = React.forwardRef<
                   else keyGlowMapRef.current.delete(k.midi);
                 }}
                 style={{ opacity: 0 }}
-                className="pointer-events-none absolute inset-0 rounded-b-[4px] transition-opacity duration-75"
+                className="pointer-events-none absolute inset-0 rounded-b-[3px] transition-opacity duration-75"
               />
               {label && (
                 <span

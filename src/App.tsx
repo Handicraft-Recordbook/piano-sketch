@@ -427,7 +427,6 @@ export default function App() {
     scoreRef.current?.setPlayheadStep(null);
     scoreRef.current?.scrollToStart();
     gameRef.current?.setPlayheadStep(0, false);
-    gameRef.current?.resetStats();
   }, []);
 
   const handleToggleLoop = useCallback(() => {
@@ -929,7 +928,8 @@ export default function App() {
             labelMode={gameLabelMode}
             onPlayKey={handlePreviewPitch}
             onSeekStep={handleSeekStep}
-            onTogglePlay={handleTogglePlay}
+            onPausePlayback={() => audioEngineRef.current?.pause()}
+            onResumeFromStep={(step) => void audioEngineRef.current?.play(step)}
           />
         </>
       ) : (

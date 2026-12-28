@@ -7,7 +7,6 @@ import type {
 import {
   LEFT_HAND_RANGE,
   MELODY_RANGE,
-  TICKS_PER_BEAT,
   isBlackKey,
   keyPrefersFlats,
   midiToNoteName,
@@ -17,7 +16,6 @@ import {
 export type KeyboardRangeMode = 'auto' | 'full';
 export type NoteLabelMode = 'cde' | 'solfege' | 'off';
 export type FallSpeedPreset = 0.75 | 1 | 1.5 | 2;
-export type HitJudgment = 'PERFECT' | 'GREAT' | 'GOOD';
 
 export interface KeyGeometry {
   midi: number;
@@ -46,14 +44,6 @@ export interface GameNoteItem {
   endStep: number;
   part: PartId;
   accidental?: AccidentalType;
-}
-
-export interface HitEvalResult {
-  noteId: string;
-  judgment: HitJudgment;
-  points: number;
-  deltaSec: number;
-  part: PartId;
 }
 
 export function computeSongKeyboardRange(
@@ -88,10 +78,10 @@ export function computeSongKeyboardRange(
 
   // Enforce minimum 2-octave span symmetrically inside [36, 96]
   while (max - min < 24 && (min > fullMin || max < fullMax)) {
-    if (min > fullMin && (max - min < 24)) {
+    if (min > fullMin && max - min < 24) {
       min = Math.max(fullMin, min - 12);
     }
-    if (max < fullMax && (max - min < 24)) {
+    if (max < fullMax && max - min < 24) {
       max = Math.min(fullMax, max + 12);
     }
   }
@@ -160,7 +150,10 @@ export function computeKeyboardLayout(
       shift = 0.04 * whiteKeyWidth;
     }
     const rawCenterX = seamX + shift;
-    const x = Math.max(0, Math.min(safeWidth - blackWidth, rawCenterX - blackWidth / 2));
+    const x = Math.max(
+      0,
+      Math.min(safeWidth - blackWidth, rawCenterX - blackWidth / 2)
+    );
     const geom: KeyGeometry = {
       midi,
       isBlack: true,
@@ -184,17 +177,39 @@ export function computeKeyboardLayout(
   };
 }
 
+/**
+ * Orthographic vertical mapping: notes fall straight down at constant speed
+ * aligned 1:1 with the keyboard below.
+ */
 export function projectHighwayPoint(
   xBase: number,
   progress: number,
-  width: number,
-  highwayHeight: number,
-  topScale = 0.84
+  _width: number,
+  highwayHeight: number
 ): { x: number; y: number; scale: number } {
-  const scale = topScale + (1 - topScale) * progress;
-  const x = width / 2 + (xBase - width / 2) * scale;
-  const y = highwayHeight * (progress * (0.78 + 0.22 * progress));
-  return { x, y, scale };
+  return {
+    x: xBase,
+    y: highwayHeight * progress,
+    scale: 1,
+  };
+}
+
+/**
+ * Computes next song step from a vertical drag gesture on the highway.
+ * Dragging downward (deltaY > 0) pulls upcoming notes down toward the hit-line
+ * (advances step); dragging upward rewinds.
+ */
+export function computeDragScrollStep(params: {
+  startStep: number;
+  deltaY: number;
+  highwayHeight: number;
+  lookaheadSteps: number;
+  maxStep: number;
+}): number {
+  const { startStep, deltaY, highwayHeight, lookaheadSteps, maxStep } = params;
+  const pxPerStep = Math.max(0.001, highwayHeight / Math.max(1, lookaheadSteps));
+  const raw = startStep + deltaY / pxPerStep;
+  return Math.max(0, Math.min(Math.max(0, maxStep), raw));
 }
 
 export function formatGameNoteLabel(
@@ -223,53 +238,4 @@ export function formatGameNoteLabel(
     return pretty;
   }
   return pretty.replace(/\d+$/, '');
-}
-
-export function evaluateNoteHit(params: {
-  pitch: number;
-  currentStep: number;
-  tempo: number;
-  notes: GameNoteItem[];
-  judgedIds: ReadonlySet<string>;
-}): HitEvalResult | null {
-  const { pitch, currentStep, tempo, notes, judgedIds } = params;
-  const safeTempo = Math.max(1, tempo);
-  const secondsPerStep = 60 / (safeTempo * TICKS_PER_BEAT);
-
-  let bestNote: GameNoteItem | null = null;
-  let bestDeltaSec = Infinity;
-
-  for (let i = 0; i < notes.length; i++) {
-    const note = notes[i];
-    if (note.pitch !== pitch) continue;
-    if (judgedIds.has(note.id)) continue;
-    const deltaSec = Math.abs((note.startStep - currentStep) * secondsPerStep);
-    if (deltaSec <= 0.32 && deltaSec < bestDeltaSec) {
-      bestDeltaSec = deltaSec;
-      bestNote = note;
-    }
-  }
-
-  if (!bestNote) return null;
-
-  let judgment: HitJudgment;
-  let points: number;
-  if (bestDeltaSec <= 0.1) {
-    judgment = 'PERFECT';
-    points = 100;
-  } else if (bestDeltaSec <= 0.2) {
-    judgment = 'GREAT';
-    points = 70;
-  } else {
-    judgment = 'GOOD';
-    points = 40;
-  }
-
-  return {
-    noteId: bestNote.id,
-    judgment,
-    points,
-    deltaSec: bestDeltaSec,
-    part: bestNote.part,
-  };
 }

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeDragScrollStep,
   computeKeyboardLayout,
   computeSongKeyboardRange,
-  evaluateNoteHit,
   formatGameNoteLabel,
   projectHighwayPoint,
-  type GameNoteItem,
 } from '../rhythmGame';
 
 describe('rhythmGame', () => {
@@ -81,20 +80,71 @@ describe('rhythmGame', () => {
     }
   });
 
-  it('projects highway points with exact hit-line alignment at u = 1', () => {
-    const atHit = projectHighwayPoint(180, 1, 800, 420);
-    expect(atHit).toEqual({ x: 180, y: 420, scale: 1 });
+  it('projects highway points straight down with constant speed and scale = 1', () => {
+    expect(projectHighwayPoint(180, 0, 800, 420)).toEqual({
+      x: 180,
+      y: 0,
+      scale: 1,
+    });
+    expect(projectHighwayPoint(180, 0.5, 800, 420)).toEqual({
+      x: 180,
+      y: 210,
+      scale: 1,
+    });
+    expect(projectHighwayPoint(180, 1, 800, 420)).toEqual({
+      x: 180,
+      y: 420,
+      scale: 1,
+    });
+    expect(projectHighwayPoint(700, 0.25, 800, 400)).toEqual({
+      x: 700,
+      y: 100,
+      scale: 1,
+    });
+  });
 
-    const leftTop = projectHighwayPoint(100, 0, 800, 420, 0.84);
-    const rightTop = projectHighwayPoint(700, 0, 800, 420, 0.84);
-    expect(leftTop.y).toBe(0);
-    expect(rightTop.y).toBe(0);
-    expect(leftTop.scale).toBeCloseTo(0.84, 6);
-    expect(rightTop.scale).toBeCloseTo(0.84, 6);
-    // Symmetric taper around width / 2 = 400
-    expect(400 - leftTop.x).toBeCloseTo(rightTop.x - 400, 6);
-    expect(leftTop.x).toBeGreaterThan(100);
-    expect(rightTop.x).toBeLessThan(700);
+  it('computes vertical drag scroll steps proportionally and clamps to song bounds', () => {
+    // 2 measures = 32 steps over 320px -> 10px per step
+    expect(
+      computeDragScrollStep({
+        startStep: 0,
+        deltaY: 160,
+        highwayHeight: 320,
+        lookaheadSteps: 32,
+        maxStep: 128,
+      })
+    ).toBeCloseTo(16, 6);
+
+    // Upward drag rewinds
+    expect(
+      computeDragScrollStep({
+        startStep: 32,
+        deltaY: -100,
+        highwayHeight: 320,
+        lookaheadSteps: 32,
+        maxStep: 128,
+      })
+    ).toBeCloseTo(22, 6);
+
+    // Clamps to [0, maxStep]
+    expect(
+      computeDragScrollStep({
+        startStep: 4,
+        deltaY: -200,
+        highwayHeight: 320,
+        lookaheadSteps: 32,
+        maxStep: 128,
+      })
+    ).toBe(0);
+    expect(
+      computeDragScrollStep({
+        startStep: 120,
+        deltaY: 400,
+        highwayHeight: 320,
+        lookaheadSteps: 32,
+        maxStep: 128,
+      })
+    ).toBe(128);
   });
 
   it('formats note labels for CDE, solfege, and off modes', () => {
@@ -105,45 +155,5 @@ describe('rhythmGame', () => {
     expect(formatGameNoteLabel(61, 'cde', undefined, 'F')).toBe('D♭');
     expect(formatGameNoteLabel(64, 'solfege')).toBe('ミ');
     expect(formatGameNoteLabel(70, 'solfege', undefined, 'F')).toBe('シ♭');
-  });
-
-  it('evaluates PERFECT, GREAT, GOOD, skips judged IDs, and rejects out-of-window taps', () => {
-    // At BPM 120, TICKS_PER_BEAT=4 -> 1 step = 0.125s
-    const notes: GameNoteItem[] = [
-      { id: 'n1', pitch: 60, startStep: 8, durationSteps: 4, endStep: 12, part: 'melody' },
-      { id: 'n2', pitch: 64, startStep: 12, durationSteps: 4, endStep: 16, part: 'melody' },
-    ];
-    const emptySet = new Set<string>();
-
-    // delta = 0.0s -> PERFECT (100)
-    expect(
-      evaluateNoteHit({ pitch: 60, currentStep: 8, tempo: 120, notes, judgedIds: emptySet })
-    ).toMatchObject({ noteId: 'n1', judgment: 'PERFECT', points: 100 });
-
-    // delta = 1.2 * 0.125 = 0.15s -> GREAT (70)
-    expect(
-      evaluateNoteHit({ pitch: 60, currentStep: 9.2, tempo: 120, notes, judgedIds: emptySet })
-    ).toMatchObject({ noteId: 'n1', judgment: 'GREAT', points: 70 });
-
-    // delta = 2.2 * 0.125 = 0.275s -> GOOD (40)
-    expect(
-      evaluateNoteHit({ pitch: 60, currentStep: 10.2, tempo: 120, notes, judgedIds: emptySet })
-    ).toMatchObject({ noteId: 'n1', judgment: 'GOOD', points: 40 });
-
-    // Already judged -> null
-    expect(
-      evaluateNoteHit({
-        pitch: 60,
-        currentStep: 8,
-        tempo: 120,
-        notes,
-        judgedIds: new Set(['n1']),
-      })
-    ).toBeNull();
-
-    // Outside 0.32s window (3 * 0.125 = 0.375s) -> null
-    expect(
-      evaluateNoteHit({ pitch: 60, currentStep: 11, tempo: 120, notes, judgedIds: emptySet })
-    ).toBeNull();
   });
 });
